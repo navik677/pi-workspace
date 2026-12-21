@@ -247,7 +247,7 @@ Open-задачі показуються лічильником `📋N` у foote
 
 ### Моделі та пресети
 
-#### `/model [provider/model]`
+#### `/mymodel [provider/model]`
 Перемкнути модель поточної сесії. Без аргументів — select-список
 усіх доступних моделей.
 
@@ -288,7 +288,7 @@ gofmt (go). Auto-detect за розширенням.
 Прибрати сміття з confirm: `__pycache__`, `*.pyc`, `*.log`,
 `.pytest_cache`, `.mypy_cache`, `node_modules/.cache`, `dist`, `build`, `*.tmp`.
 
-#### `/copy`
+#### `/pcopy`
 Скопіювати останню відповідь моделі в буфер обміну
 (pbcopy/clip/xclip; фолбек — показати текст).
 

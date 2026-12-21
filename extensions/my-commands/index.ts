@@ -506,9 +506,9 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	// --- /model: перемкнути модель ---
-	pi.registerCommand("model", {
-		description: "Перемкнути модель сесії: /model [provider/model] (без аргументів — список)",
+	// --- /mymodel: перемкнути модель ---
+	pi.registerCommand("mymodel", {
+		description: "Перемкнути модель сесії: /mymodel [provider/model] (без аргументів — список)",
 		handler: async (args, ctx: ExtensionCommandContext) => {
 			const arg = args.trim();
 			if (!arg) {
@@ -527,7 +527,7 @@ export default function (pi: ExtensionAPI) {
 			const [provider, ...rest] = arg.split("/");
 			const model = ctx.modelRegistry.find(provider, rest.join("/"));
 			if (!model) {
-				ctx.ui.notify(`Модель ${arg} не знайдено. Використай /model без аргументів для списку.`, "warning");
+				ctx.ui.notify(`Модель ${arg} не знайдено. Використай /mymodel без аргументів для списку.`, "warning");
 				return;
 			}
 			const ok = await pi.setModel(model);
@@ -535,9 +535,9 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	// --- /copy: скопіювати останню відповідь ---
-	pi.registerCommand("copy", {
-		description: "Скопіювати останню відповідь моделі в буфер обміну: /copy",
+	// --- /pcopy: скопіювати останню відповідь ---
+	pi.registerCommand("pcopy", {
+		description: "Скопіювати останню відповідь моделі в буфер обміну: /pcopy",
 		handler: async (_args, ctx: ExtensionCommandContext) => {
 			const entries = ctx.sessionManager.getEntries();
 			const lastAssistant = [...entries].reverse().find((e) => e.type === "message" && (e as any).message?.role === "assistant");
@@ -556,8 +556,12 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 			try {
+				// Пишемо текст у temp-файл і перенаправляємо його у буфер обміну
+				const tmp = path.join(os.tmpdir(), `pi-copy-${Date.now()}.txt`);
+				await fs.writeFile(tmp, text, "utf8");
 				const cmd = process.platform === "darwin" ? "pbcopy" : process.platform === "win32" ? "clip" : "xclip -selection clipboard";
-				const res = await pi.exec("bash", ["-c", cmd], { cwd: ctx.cwd });
+				const res = await pi.exec("bash", ["-c", `${cmd} < ${JSON.stringify(tmp)}`], { cwd: ctx.cwd });
+				await fs.unlink(tmp).catch(() => {});
 				if (res.code !== 0) throw new Error(res.stderr || "копіювання не вдалося");
 				ctx.ui.notify("📋 Скопійовано в буфер", "info");
 			} catch {

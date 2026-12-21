@@ -33,8 +33,8 @@ cd ~/gits/pi-workspace
   (інструменти `question`/`confirm`/`input` + enforcer, який генерує
   смислові варіанти через модель)
 - **33 slash-команди**: `/btw` `/sessions` `/status` `/note` `/summary`
-  `/todo` `/todos` `/commit` `/disk` `/review` `/pr` `/clean` `/model`
-  `/copy` `/replay` `/git` `/deps` `/translate` `/format` `/bookmark`
+  `/todo` `/todos` `/commit` `/disk` `/review` `/pr` `/clean` `/mymodel`
+  `/pcopy` `/replay` `/git` `/deps` `/translate` `/format` `/bookmark`
   `/watch` `/export-md` `/history-search` `/doctor` `/snapshot`
   `/context` `/preset` `/report` `/worktree` `/ship` `/branches`
 - **Prompt templates**: `/explain` `/fixci` `/refactor` `/test` `/commitmsg`

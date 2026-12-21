@@ -80,8 +80,8 @@ popup з **самим питанням і смисловими варіанта�
 | **Стан** | `/status` `/context` `/git` `/doctor` `/watch` |
 | **Git-флоу** | `/commit` `/ship` `/pr` `/branches` `/worktree` `/review` |
 | **Задачі/нотатки** | `/todo` `/todos` `/note` `/remember` `/memories` `/forget` |
-| **Моделі** | `/model` `/preset` |
-| **Утиліти** | `/disk` `/deps` `/translate` `/format` `/clean` `/copy` |
+| **Моделі** | `/mymodel` `/preset` |
+| **Утиліти** | `/disk` `/deps` `/translate` `/format` `/clean` `/pcopy` |
 
 Деталі по кожній: [GUIDE.md](GUIDE.md).
 
