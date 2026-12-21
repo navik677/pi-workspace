@@ -1,0 +1,21 @@
+# Changelog
+
+## [0.3.0] - 2026-12-21
+
+- `/history-search` — пошук по всіх сесіях зі снаппетами
+- `/doctor` — діагностика конфігурації pi
+- `/snapshot` — git-бекап сесій у `~/gits/pi-snapshots`
+- `/bookmark` — закладки з переходом через tree-навігацію
+- `/watch` — віджет-монітор системи (load/RAM/диск)
+- `/export-md` — експорт сесії в Markdown
+- Пакетний маніфест для `pi install`
+
+## [0.2.0] - 2026-12-21
+
+- Popup-workflow: інструменти `question`/`confirm`/`input` + `popup-enforcer`
+- Slash-команди: /btw /sessions /status /note /summary /todo /todos /commit /disk
+  /review /pr /clean /model /copy /replay /git /deps /translate /format
+- Віджет session-stats (токени/вартість у footer)
+- Обгортки `pi-sessions`, `piq`, `install.sh`
+- Глобальний AGENTS.md із правилами popup-workflow
+- Тести евристики (10/10)

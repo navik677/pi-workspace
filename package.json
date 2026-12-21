@@ -1,9 +1,15 @@
 {
-  "name": "pi-commands",
-  "version": "0.2.0",
-  "description": "Custom slash commands and CLI wrappers for the pi coding agent",
+  "name": "pi-workspace",
+  "version": "0.3.0",
+  "description": "Pi workspace: popup question tools, 25 slash commands, widgets, CLI wrappers",
+  "keywords": ["pi-package"],
   "type": "module",
   "pi": {
-    "extensions": ["./extensions/my-commands/index.ts"]
+    "extensions": [
+      "./extensions/my-commands/index.ts",
+      "./extensions/ask-user/index.ts",
+      "./extensions/session-stats/index.ts",
+      "./extensions/popup-enforcer/index.ts"
+    ]
   }
 }
