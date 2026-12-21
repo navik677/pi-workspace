@@ -1,89 +1,101 @@
 # pi-workspace
 
-Повний workspace для [pi](https://github.com/earendil-works/pi): інтерактивні
-запитання через popup, slash-команди та термінал-обгортки. Все версіоноване в
-репо і підключається symlink'ами — правки в репо одразу діють у pi.
+Повноцінний workspace для [pi](https://github.com/earendil-works/pi) — AI coding agent:
+інтерактивні popup-питання, 33 slash-команди, prompt templates, тема TUI,
+шорткати та термінал-обгортки. Усе версіоноване в репо і підключається
+symlink'ами — правки в репо одразу діють у pi.
 
-## Workflow: питання через popup
-
-Глобальний `AGENTS.md` (симлінк в `~/.pi/agent/AGENTS.md`) встановлює правило:
-коли агенту потрібне рішення користувача — він **не пише питання текстом**, а
-викликає один із інструментів:
-
-| Інструмент | Коли | Що бачить користувач |
-|---|---|---|
-| `question` | є 2–5 варіантів рішення | popup: ↑↓ вибір, Enter, або "Type something." |
-| `confirm` | так/ні, деструктивні дії | діалог Confirm/Cancel |
-| `input` | вільна відповідь | поле вводу |
-
-Якщо popup скасовано — агент не повторює питання, а діє за замовчуванням і
-казе про припущення. У не-TUI режимах інструменти повертають текст, тож
-агент питання не втрачає.
-
-### Popup Enforcer (гарантія)
-
-`extensions/popup-enforcer` — три механізми, що гарантують popup навіть попри
-інструкцію:
-
-1. **Системний промпт** (`before_agent_start`) — жорстка інструкція в кожен
-   запит: "питання тільки через popup-інструменти".
-2. **Детектор** (`message_end`) — якщо модель поставила питання текстом і не
-   викликала popup — **генерує через модель саме питання + 2-5 смислових
-   варіантів** (JSON-промпт, фолбек — евристика) і показує popup.
-3. **Інтерцептор** (`input`) — якщо користувач сам пише питання — пропонує
-   перетворити в popup-сценарій зі смисловими варіантами.
-
-Приклад popup від детектора:
 ```
-Which database should I choose?
+pi-workspace/
+├── AGENTS.md                     # глобальні правила поведінки (popup-workflow)
+├── QUICKSTART.md                 # швидке встановлення та перші кроки
+├── GUIDE.md                      # детальний гайд по всіх командах
+├── CHANGELOG.md
+├── install.sh                    # ідемпотентні symlink'и в ~/.pi/agent
+├── package.json                  # маніфест пакета (pi-package)
+├── extensions/
+│   ├── ask-user/                 # інструменти question / confirm / input
+│   ├── my-commands/              # 33 slash-команди + шорткати
+│   ├── session-stats/            # footer: токени, вартість, задачі
+│   ├── popup-enforcer/           # гарантія popup: промпт + детектор + інтерцептор
+│   └── memory/                   # постійна пам'ять між сесіями
+├── prompts/                      # /explain /fixci /refactor /test /commitmsg
+├── themes/ember.json             # тепла тема TUI
+├── bin/
+│   ├── pi-sessions               # список сесій без TUI
+│   └── piq                       # швидкий запит без TUI
+└── tests/
+    ├── heuristic.test.mjs        # 10/10 — евристика детектора питань
+    └── load.sh                   # CI: завантаження всіх розширень
+```
+
+## Встановлення
+
+**Докладно: [QUICKSTART.md](QUICKSTART.md)**
+
+```bash
+# Варіант 1: як пакет
+pi install git:github.com/navik677/pi-workspace
+
+# Варіант 2: symlink'и (правки в репо миттєво діють)
+git clone git@github.com:navik677/pi-workspace.git ~/gits/pi-workspace
+cd ~/gits/pi-workspace && ./install.sh
+```
+
+Потім `/reload` у pi (або перезапуск).
+
+## Headline-фічі
+
+### 1. Питання — тільки через popup 🪟
+
+Коли агенту потрібне рішення, він **не пише питання текстом** — з'являється
+popup з **самим питанням і смисловими варіантами** (генеруються через модель):
+
+```
+──────────────────────────────────────────────
+ Which database should I choose?
+
 > PostgreSQL — Relational data, ACID transactions
   MySQL — Classic web stack
   MongoDB — Flexible schema, document storage
   SQLite — Lightweight, embedded, no server
   ✏️ Ввести своє
+
+ ↑↓ navigate • Enter to select • Esc to cancel
+──────────────────────────────────────────────
 ```
 
-Тести: `node tests/heuristic.test.mjs` (10/10) та `./tests/load.sh` (завантаження всіх
-розширень ізольовано + JSON-валідність + евристика).
+Три рівні гарантії (деталі в [GUIDE.md](GUIDE.md#popup-workflow)):
+1. **AGENTS.md** — правило поведінки
+2. **Системний промпт** — інжектиться в кожен запит (popup-enforcer)
+3. **Детектор** — якщо питання все ж виникло текстом, popup з'явиться
+   автоматично
 
-## Slash-команди (розширення `my-commands`)
+### 2. 33 slash-команди
+
+| Група | Команди |
+|---|---|
+| **Питання/діалог** | `/btw` `/summary` `/replay` |
+| **Сесії** | `/sessions` `/history-search` `/report` `/snapshot` `/export-md` `/bookmark` |
+| **Стан** | `/status` `/context` `/git` `/doctor` `/watch` |
+| **Git-флоу** | `/commit` `/ship` `/pr` `/branches` `/worktree` `/review` |
+| **Задачі/нотатки** | `/todo` `/todos` `/note` `/remember` `/memories` `/forget` |
+| **Моделі** | `/model` `/preset` |
+| **Утиліти** | `/disk` `/deps` `/translate` `/format` `/clean` `/copy` |
+
+Деталі по кожній: [GUIDE.md](GUIDE.md).
+
+### 3. Prompt templates
 
 | Команда | Опис |
 |---|---|
-| `/btw <питання>` | Побічне питання (steer, стисло, без змін файлів) |
-| `/sessions [n]` | Список останніх сесій з вибором |
-| `/status` | Модель, thinking, cwd, контекст, стан |
-| `/note <текст>` | Нотатка в сесії |
-| `/summary` | Підсумок розмови від моделі |
-| `/todo <текст>` / `/todos` | Задачі сесії |
-| `/commit <msg>` | git add -A && git commit |
-| `/disk [шлях]` | Розмір папки (du -sh) |
-| `/review [шлях]` | Code-review змін/файла через модель (steer) |
-| `/pr [title]` | Git-флоу: diff → опис → push гілки |
-| `/clean` | Прибрати кеші/логи/артефакти (з confirm) |
-| `/model [p/id]` | Перемкнути модель сесії (без аргументів — список) |
-| `/copy` | Скопіювати останню відповідь моделі в буфер |
-| `/replay` | Пере-запустити останній запит користувача |
-| `/git` | Короткий git-стан (гілка, status, коміти) |
-| `/deps [npm\|pip]` | Аудит залежностей (npm audit / pip-audit) |
-| `/translate [мова]` | Перекласти останню відповідь моделі |
-| `/format <шлях>` | Відформатувати код (prettier/ruff/gofmt) |
-| `/bookmark [нотатка]` | Закладка на поточну позицію; `list` — перегляд з переходом |
-| `/watch [start\|stop\|сек]` | Віджет-монітор системи (load/RAM/диск) над редактором |
-| `/export-md [шлях]` | Експорт сесії в Markdown |
-| `/history-search <запит>` | Пошук по всіх сесіях зі снаппетами збігів |
-| `/doctor` | Діагностика: конфіг, розширення, моделі, зовнішні інструменти, диск |
-| `/snapshot [msg]` | Бекап поточної сесії у git-репо `~/gits/pi-snapshots` |
-| `/context` | Візуальний бар використання контексту (✅/⚠️/❗ + порада /compact) |
-| `/remember <текст>` | Постійна пам'ять між сесіями (інжектиться в системний промпт) |
-| `/memories` / `/forget <№>` | Список / видалення фактів пам'яті |
-| `/preset [save\|apply\|del]` | Швидкі комбінації модель+thinking (зберігаються у `~/.pi/agent/presets.json`) |
-| `/report [днів]` | Звіт по сесіях: кількість, повідомлення, активні дні, розбивка по проєктах |
-| `/worktree [гілка]` | Git worktree для паралельної роботи (нова гілка або існуюча) |
-| `/ship [msg]` | Commit + push однією командою (з confirm, авто-message з diff) |
-| `/branches [clean]` | Список гілок з позначкою merged / чистка merged гілок |
+| `/explain <файл>` | Пояснити код простою мовою |
+| `/fixci [помилка]` | Знайти і виправити падіння CI/тестів |
+| `/refactor [шлях]` | Відрефакторити без зміни поведінки |
+| `/test [модуль]` | Написати тести |
+| `/commitmsg` | Згенерувати commit message |
 
-### Шорткати
+### 4. Шорткати
 
 | Клавіша | Дія |
 |---|---|
@@ -92,56 +104,66 @@ Which database should I choose?
 | `alt+3` | /git |
 | `alt+4` | /todos |
 
-### Теми (`themes/`)
+### 5. Віджети
 
-- **`ember`** — тепла палітра (базується на dark, amber/teal акценти).
-  Активуй: `/settings` → theme → `ember`.
+- **Footer** (session-stats): `● 5t ↑12.3k ↓4.5k $0.023 📋2` — turns,
+  токени, вартість, open-задачі
+- **Watch** (`/watch`): `📊 load=1.2 RAM=8.4/32G Диск=45%` над редактором
 
-### Prompt templates (`prompts/`)
+### 6. Пам'ять між сесіями
 
-| Команда | Опис |
-|---|---|
-| `/explain <файл>` | Пояснити код простою мовою |
-| `/fixci [помилка]` | Знайти і виправити причину падіння CI/тестів |
-| `/refactor [шлях]` | Відрефакторити без зміни поведінки |
-| `/test [модуль]` | Написати тести |
-| `/commitmsg [detailed\|short]` | Згенерувати commit message |
+`/remember <факт>` зберігає у `~/.pi/agent/memory/MEMORY.md` і інжектить
+у системний промпт **кожного запиту** — агент пам'ятає твої вподобання
+навіть у нових сесіях.
+
+### 7. Тема `ember`
+
+Тепла палітра (amber/teal). Активація: `/settings` → theme → `ember`.
 
 ## Термінал-обгортки
 
 | Скрипт | Опис |
 |---|---|
-| `pi-sessions [n]` | Список сесій без запуску TUI |
-| `piq "питання"` | Швидкий запит без TUI |
+| `pi-sessions [n]` | Список останніх сесій без запуску TUI |
+| `piq "питання"` | Швидкий запит до pi без TUI (`--print --no-session`) |
 
-## Встановлення
+## Тести
 
 ```bash
-git clone <this-repo> ~/gits/pi-workspace
-cd ~/gits/pi-workspace
-./install.sh        # ідемпотентні symlink'и в ~/.pi/agent та ~/.local/bin
+./tests/load.sh                # завантаження всіх розширень + JSON + евристика
+node tests/heuristic.test.mjs  # евристика детектора питань (10 кейсів)
 ```
 
-Потім `/reload` у pi (або перезапуск).
-
-## Структура
+## Архітектура popup-workflow
 
 ```
-AGENTS.md                     # глобальні правила поведінки (popup-workflow)
-install.sh                    # підключення до pi
-prompts/                      # prompt templates (/explain /fixci /refactor /test /commitmsg)
-themes/                      # теми TUI (ember)
-extensions/ask-user/index.ts  # інструменти question / confirm / input
-extensions/my-commands/...    # slash-команди
-extensions/session-stats/...  # статус-лінія: turns, токени, вартість
-extensions/popup-enforcer/... # гарантія popup: системний промпт + детектор + інтерцептор
-extensions/memory/...     # постійна пам'ять між сесіями (/remember, /memories, /forget)
-bin/pi-sessions, bin/piq      # обгортки
-tests/                        # heuristic.test.mjs (евристика) + load.sh (CI: завантаження розширень)
+Користувач ←─ popup з питанням і варіантами
+                │
+   ┌────────────┼────────────────┐
+   ▼            ▼                ▼
+question     confirm          input        ← інструменти (ask-user)
+(вибір)      (так/ні)         (вільне поле)
+   ▲            ▲                ▲
+   └────────────┴────────────────┘
+                │
+  модель викликає їх за правилом з AGENTS.md + системного промпта
+                │
+        якщо питання все ж текстом:
+   popup-enforcer детектить (message_end) →
+   генерує смислові варіанти через модель → показує popup
 ```
 
-## Додавання команди/інструмента
+## Розробка
 
-1. Правка у `extensions/.../index.ts` (`pi.registerCommand` / `pi.registerTool`)
+1. Правка у `extensions/*/index.ts` (API: `pi.registerCommand`,
+   `pi.registerTool`, `pi.on(event)`, `ctx.ui.*`, `pi.exec`)
 2. `/reload` у pi
-3. Коміт у репо — symlink'и все роблять самі
+3. `./tests/load.sh` — перевірка
+4. Коміт — symlink'и все підхоплять самі
+
+Документація pi: `docs/extensions.md`, `docs/slash-commands.md`,
+`docs/prompt-templates.md`, `docs/themes.md` у встановленому release.
+
+## Ліцензія
+
+MIT (якщо не зазначено інше).
