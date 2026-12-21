@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.0] - 2026-12-21
+
+- `/ship [msg]` — commit + push однією командою (confirm, авто-message)
+- `/branches [clean]` — список гілок з позначкою merged / чистка merged
+
 ## [0.8.0] - 2026-12-21
 
 - `/worktree [гілка]` — git worktree для паралельної роботи

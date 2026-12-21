@@ -80,6 +80,8 @@ Which database should I choose?
 | `/preset [save\|apply\|del]` | Швидкі комбінації модель+thinking (зберігаються у `~/.pi/agent/presets.json`) |
 | `/report [днів]` | Звіт по сесіях: кількість, повідомлення, активні дні, розбивка по проєктах |
 | `/worktree [гілка]` | Git worktree для паралельної роботи (нова гілка або існуюча) |
+| `/ship [msg]` | Commit + push однією командою (з confirm, авто-message з diff) |
+| `/branches [clean]` | Список гілок з позначкою merged / чистка merged гілок |
 
 ### Шорткати
 

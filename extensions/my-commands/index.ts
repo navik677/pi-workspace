@@ -30,6 +30,8 @@
  *   /preset [save|apply|del|list] — швидкі комбінації модель+thinking
  *   /report          — звіт по всіх сесіях (кількість, повідомлення, активність)
  *   /worktree [гілка] — створити git worktree для паралельної роботи
+ *   /ship [msg]     — commit + push однією командою
+ *   /branches [clean] — список гілок / чистка merged
  *
  * Шорткати: alt+1 → /status, alt+2 → /context, alt+3 → /git, alt+4 → /todos
  *
@@ -1214,6 +1216,110 @@ export default function (pi: ExtensionAPI) {
 					].join("\n"),
 					"info",
 				);
+			} catch (err) {
+				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
+			}
+		},
+	});
+
+	// --- /ship: commit + push ---
+	pi.registerCommand("ship", {
+		description: "Commit + push однією командою: /ship [message] (без message — auto з diff)",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const msg = args.trim();
+			try {
+				const inRepo = await pi.exec("git", ["rev-parse", "--git-dir"], { cwd: ctx.cwd });
+				if (inRepo.code !== 0) {
+					ctx.ui.notify("Поточна папка не є git-репозиторієм", "warning");
+					return;
+				}
+				const branch = (await pi.exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: ctx.cwd })).stdout.trim();
+				const status = (await pi.exec("git", ["status", "--porcelain"], { cwd: ctx.cwd })).stdout.trim();
+				if (!status) {
+					ctx.ui.notify("Немає змін для коміту", "info");
+					return;
+				}
+
+				// Авто-message якщо не задано: перший рядок status
+				let message = msg;
+				if (!message) {
+					const files = status.split("\n").slice(0, 3).map((l) => l.slice(3)).join(", ");
+					message = `chore: update ${files}${status.split("\n").length > 3 ? ` +${status.split("\n").length - 3} more` : ""}`;
+				}
+
+				const ok = await ctx.ui.confirm("Ship?", `Гілка: ${branch}\nЗмін: ${status.split("\n").length} файлів\n\nCommit: ${message}\n\nЗаcommitити і запушити?`);
+				if (!ok) {
+					ctx.ui.notify("Скасовано", "info");
+					return;
+				}
+
+				const add = await pi.exec("git", ["add", "-A"], { cwd: ctx.cwd });
+				if (add.code !== 0) throw new Error(add.stderr || "git add failed");
+				const commit = await pi.exec("git", ["commit", "-m", message], { cwd: ctx.cwd });
+				if (commit.code !== 0) throw new Error(commit.stderr || "git commit failed");
+				const push = await pi.exec("git", ["push", "-u", "origin", branch], { cwd: ctx.cwd, timeout: 60_000 });
+				if (push.code !== 0) throw new Error(push.stderr || "git push failed");
+				ctx.ui.notify(`🚢 Ship: ${message} → ${branch}`, "info");
+			} catch (err) {
+				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
+			}
+		},
+	});
+
+	// --- /branches: список / чистка merged ---
+	pi.registerCommand("branches", {
+		description: "Гілки: /branches [clean] — список або видалення merged гілок",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const arg = args.trim().toLowerCase();
+			try {
+				const inRepo = await pi.exec("git", ["rev-parse", "--git-dir"], { cwd: ctx.cwd });
+				if (inRepo.code !== 0) {
+					ctx.ui.notify("Поточна папка не є git-репозиторієм", "warning");
+					return;
+				}
+
+				if (arg === "clean") {
+					const current = (await pi.exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: ctx.cwd })).stdout.trim();
+					const merged = (await pi.exec("git", ["branch", "--merged", current], { cwd: ctx.cwd })).stdout
+						.split("\n")
+						.map((l) => l.trim())
+						.filter((l) => l && l !== current && !l.startsWith("*"));
+					if (merged.length === 0) {
+						ctx.ui.notify("Немає merged гілок для видалення", "info");
+						return;
+					}
+					const ok = await ctx.ui.confirm("Видалити merged гілки?", merged.join("\n"));
+					if (!ok) {
+						ctx.ui.notify("Скасовано", "info");
+						return;
+					}
+					let deleted = 0;
+					const errors: string[] = [];
+					for (const b of merged) {
+						const res = await pi.exec("git", ["branch", "-d", b], { cwd: ctx.cwd });
+						if (res.code === 0) deleted++;
+						else errors.push(b);
+					}
+					ctx.ui.notify(`🗑️ Видалено ${deleted} гілок${errors.length ? ` (залишено: ${errors.join(", ")})` : ""}`, "info");
+					return;
+				}
+
+				// Список: локальні + remote з позначкою merged
+				const current = (await pi.exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: ctx.cwd })).stdout.trim();
+				const local = (await pi.exec("git", ["branch", "-v"], { cwd: ctx.cwd })).stdout.trim();
+				const mergedSet = new Set(
+					(await pi.exec("git", ["branch", "--merged", current], { cwd: ctx.cwd })).stdout
+						.split("\n")
+						.map((l) => l.trim())
+						.filter(Boolean),
+				);
+				const lines = local.split("\n").filter(Boolean).map((l) => {
+					const name = l.trim().split(/\s+/)[0];
+					const cur = name === current ? " ←" : "";
+					const merged = mergedSet.has(name) ? " (merged)" : "";
+					return `  ${name}${cur}${merged}`;
+				});
+				ctx.ui.notify(`Гілки (clean: /branches clean):\n\n${lines.join("\n")}`, "info");
 			} catch (err) {
 				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
 			}
