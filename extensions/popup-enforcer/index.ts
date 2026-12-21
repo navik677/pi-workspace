@@ -31,8 +31,14 @@ const SYSTEM_PROMPT_ADDON = `
 - НЕ закінчуй відповідь питанням "Що робити далі?" / "Який варіант?" / "Продовжити?".
 - Виклич ОДИН із інструментів:
   • question — коли є 2-5 варіантів (з description для пояснень)
-  • confirm — так/ні, особливо перед деструктивними діями
+  • confirm — так/ні, ТІЛЬКИ для справді бінарних рішень (деструктивні дії тощо)
   • input — коли відповідь не зводиться до варіантів
+
+БУДЬ-ЯК ЗАПОВНЮЄШ question/confirm — дотримуйся еталона:
+- Заголовок (question) = саме питання, а не "Питання" чи "Вибір"
+- Варіанти = КОНКРЕТНІ дії/об'єкти з контексту (назви технологій, файлів,
+  шляхів), НИКОЛИ порожні "Так"/"Ні"/"Ок"/"Продовжити" (крім бінарних)
+- Кожен варіант має description — чому цей варіант обирати
 
 Якщо popup скасовано — не питай знову те саме; зроби розумну дію
 за замовчуванням і чітко скажи, що припустив.
@@ -66,38 +72,51 @@ function extractQuestion(text: string): string | null {
 	return text.slice(-200).trim() || null;
 }
 
-// Фолбек-варіанти, якщо модель недоступна
-function fallbackOptions(question: string): Array<{ label: string; description?: string }> {
-	const q = question.toLowerCase();
-	if (/(так|чи|підтверд|схвал|дозвол)/.test(q)) {
-		return [
-			{ label: "Так", description: "Підтверджую" },
-			{ label: "Ні", description: "Відхилити" },
-		];
-	}
-	return [
-		{ label: "Так", description: "Погоджуюсь, продовжуй" },
-		{ label: "Ні", description: "Ні, зміни щось" },
-		{ label: "Пропустити", description: "Пропусти цей крок" },
-	];
+// Генеричні label'и, які НЕ є смисловими варіантами (крім справді бінарних питань)
+const GENERIC_LABELS = new Set([
+	"так", "ні", "да", "нет", "ок", "окей", "ok", "yes", "no",
+	"пропустити", "skip", "скасувати", "cancel", "продовжити", "далі", "continue",
+	"погоджуюсь", "підтверджую", "відхилити", "reject", "approve", "confirm",
+]);
+
+// Чи є питання справді бінарним (так/ні достатньо)?
+function isBinaryQuestion(question: string): boolean {
+	return /^(чи|whether|або|or)\b|\b(так чи ні|yes or no|підтверди|підтвердити|схвалити|дозволити|approve|confirm)/i.test(
+		question,
+	);
 }
 
-const OPTION_GEN_PROMPT = `Твоя задача: з тексту відповіді асистента витягни ПИТАННЯ, яке він поставив користувачу, і згенеруй 2-5 ЛОГІЧНИХ варіантів відповіді на це питання.
+// Варіант вважається смисловим, якщо він не генеричний (або питання бінарне)
+function isMeaningfulOption(label: string, question: string): boolean {
+	const normalized = label.toLowerCase().replace(/[.!?…]+$/, "").trim();
+	if (isBinaryQuestion(question)) return true;
+	return !GENERIC_LABELS.has(normalized);
+}
+
+const OPTION_GEN_PROMPT = `Твоя задача: з тексту відповіді асистента витягни ПИТАННЯ, яке він поставив користувачу, і згенеруй 2-5 КОНКРЕТНИХ варіантів відповіді на це питання.
+
+ЖОРСТКО заборонено як варіанти: "так", "ні", "ок", "пропустити", "скасувати", "продовжити" та подібні порожні слова — ТІЛЬКИ якщо питання справді бінарне (так/ні), тоді достатньо "Так"/"Ні".
 
 Варіанти мають бути:
-- конкретними діями/рішеннями (не "так/ні" якщо є реальний вибір)
+- конкретними діями/рішеннями/об'єктами з контексту питання (напр. назви технологій, файлів, варіантів поведінки)
 - короткими (до 60 символів), мовою питання
 - взаємовиключними, що покривають реалістичні сценарії
+- кожен з option-поясненням (до 100 символів), чому цей варіант обирати
+
+Приклад хорошої відповіді на "Яку базу даних обрати?":
+{"question": "Яку базу даних обрати?", "options": [{"label": "PostgreSQL", "description": "надійна реляційна, ACID, складні запити"}, {"label": "SQLite", "description": "вбудована, без сервера, для прототипів"}]}
 
 Відповідай ТІЛЬКИ валідним JSON без markdown-огороджень:
-{"question": "текст питання", "options": [{"label": "варіант", "description": "коротке пояснення (опціонально)"}]}`;
+{"question": "текст питання", "options": [{"label": "варіант", "description": "коротке пояснення"}]}`;
 
 interface GeneratedQuestion {
 	question: string;
 	options: Array<{ label: string; description?: string }>;
 }
 
-// Згенерувати питання + смислові варіанти через модель (з фолбеком)
+// Згенерувати питання + смислові варіанти через модель.
+// Повертає null, якщо смислових варіантів немає — тоді викличувач показує
+// поле вільного введення з конкретним питанням (ніколи не генеричні Так/Ні).
 async function generateQuestion(
 	ctx: any,
 	text: string,
@@ -126,15 +145,20 @@ async function generateQuestion(
 		if (!parsed.question || !Array.isArray(parsed.options) || parsed.options.length < 2) {
 			throw new Error("bad shape");
 		}
-		// Валідувати варіанти
+		// Валідувати: тільки смислові варіанти (генеричні Так/Ні відкидаються,
+		// крім справді бінарних питань)
+		parsed.question = String(parsed.question).trim().slice(0, 200);
 		parsed.options = parsed.options
 			.filter((o) => o && typeof o.label === "string" && o.label.trim())
+			.filter((o) => isMeaningfulOption(o.label.trim(), parsed.question))
 			.slice(0, 5)
 			.map((o) => ({ label: o.label.trim().slice(0, 80), description: o.description?.trim().slice(0, 120) || undefined }));
-		if (parsed.options.length < 2) throw new Error("too few options");
+		if (parsed.options.length < 2) throw new Error("too few meaningful options");
 		return parsed;
 	} catch {
-		return { question: fallbackQ, options: fallbackOptions(fallbackQ) };
+		// Немає смислових варіантів — повертаємо питання без варіантів,
+		// викличувач покаже вільне введення
+		return { question: fallbackQ, options: [] };
 	}
 }
 
@@ -177,6 +201,16 @@ export default function (pi: ExtensionAPI) {
 		// Генеруємо питання + смислові варіанти через модель
 		const generated = await generateQuestion(ctx, text);
 		if (!generated) return;
+
+		// Якщо смислових варіантів немає — конкретне питання + вільне введення
+		if (generated.options.length < 2) {
+			const answer = await ctx.ui.input(generated.question, "Твоя відповідь...");
+			if (answer && String(answer).trim()) {
+				pi.sendUserMessage(String(answer).trim(), { deliverAs: "followUp" });
+				ctx.ui.notify("Відповідь надіслано", "info");
+			}
+			return;
+		}
 
 		const result = await ctx.ui.select(
 			generated.question,
@@ -225,6 +259,14 @@ export default function (pi: ExtensionAPI) {
 		// Генеруємо смислові варіанти через модель
 		const generated = await generateQuestion(ctx, event.text);
 		if (!generated) return { action: "continue" };
+
+		// Якщо смислових варіантів немає — вільне введення з конкретним питанням
+		if (generated.options.length < 2) {
+			const custom = await ctx.ui.input(generated.question, "Уточни...");
+			if (custom && String(custom).trim()) return { action: "transform", text: String(custom).trim() };
+			return { action: "continue" };
+		}
+
 		const answer = await ctx.ui.select(
 			generated.question,
 			[...generated.options.map((o) => o.label), "✏️ Ввести своє"],

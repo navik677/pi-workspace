@@ -1,6 +1,6 @@
 {
   "name": "pi-workspace",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Pi workspace: popup question tools, 25 slash commands, widgets, CLI wrappers",
   "keywords": ["pi-package"],
   "type": "module",
@@ -10,7 +10,8 @@
       "./extensions/ask-user/index.ts",
       "./extensions/session-stats/index.ts",
       "./extensions/popup-enforcer/index.ts",
-      "./extensions/memory/index.ts"
+      "./extensions/memory/index.ts",
+      "./extensions/subagent/index.ts"
     ],
     "prompts": ["./prompts/*.md"],
     "themes": ["./themes/*.json"]

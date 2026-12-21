@@ -25,7 +25,14 @@ link "$REPO/extensions/ask-user" "$AGENT_DIR/extensions/ask-user"
 link "$REPO/extensions/session-stats" "$AGENT_DIR/extensions/session-stats"
 link "$REPO/extensions/popup-enforcer" "$AGENT_DIR/extensions/popup-enforcer"
 link "$REPO/extensions/memory" "$AGENT_DIR/extensions/memory"
+link "$REPO/extensions/subagent" "$AGENT_DIR/extensions/subagent"
 link "$REPO/AGENTS.md" "$AGENT_DIR/AGENTS.md"
+
+# Субагент-визначення: agents/ → ~/.pi/agent/agents/
+if [ ! -e "$AGENT_DIR/agents" ]; then
+  ln -s "$REPO/agents" "$AGENT_DIR/agents"
+  echo "OK: $AGENT_DIR/agents -> $REPO/agents"
+fi
 
 # Prompt templates та теми: каталоги → agent-dir (окремо, бо link() не створює родителей,
 # а в agent-dir уже можуть бути свої prompts/ чи themes/)

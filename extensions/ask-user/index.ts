@@ -42,7 +42,7 @@ export default function askUser(pi: ExtensionAPI) {
 		name: "question",
 		label: "Question",
 		description:
-			"Ask the user a question with a popup of options (plus free-text input). ALWAYS use this instead of asking questions in plain text when you need the user's decision to proceed.",
+			"Ask the user a question with a popup of options (plus free-text input). ALWAYS use this instead of asking questions in plain text when you need the user's decision to proceed. The question MUST be specific (e.g. 'Яку базу даних обрати?'), never generic ('Що робити?'). Options MUST be concrete choices from context (technologies, files, paths, actions) with a short description each — never empty 'Так'/'Ні'/'Ок'/'Продовжити' unless the decision is truly binary.",
 		parameters: Type.Object({
 			question: Type.String({ description: "The question to ask the user" }),
 			options: Type.Array(OptionSchema, { description: "Options for the user to choose from (2-5)" }),

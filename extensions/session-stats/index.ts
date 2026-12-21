@@ -39,6 +39,8 @@ export default function (pi: ExtensionAPI) {
 		});
 
 	async function update(ctx: any) {
+		// У не-UI режимах (pi -p, RPC без UI) ctx.ui неактивний — мовчка пропускаємо
+		if (!ctx.hasUI) return;
 		let input = 0;
 		let output = 0;
 		let cost = 0;
