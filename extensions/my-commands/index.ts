@@ -10,6 +10,12 @@
  *   /todo <текст>    — додати задачу в сесію, /todos — показати список
  *   /commit <msg>    — git add -A && git commit
  *   /disk [шлях]     — розмір папки (du -sh)
+ *   /review [шлях]   — code-review змін/файла через модель (steer)
+ *   /pr [title]      — git-флоу: diff, опис, push гілки
+ *   /clean           — прибрати сміття (кеші, логи, артефакти з confirm)
+ *   /model [p/id]    — перемкнути модель сесії
+ *   /copy            — скопіювати останню відповідь моделі в буфер
+ *   /replay          — пере-запустити останню відповідь моделі
  *
  * Встановлено в ~/.pi/agent/extensions/my-commands/ → підхопиться автоматично.
  * Після змін: /reload
@@ -17,7 +23,6 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import os from "node:os";
 import { Text } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
@@ -285,6 +290,204 @@ export default function (pi: ExtensionAPI) {
 				{ deliverAs: "followUp" },
 			);
 			ctx.ui.notify("Запит на підсумок надіслано", "info");
+		},
+	});
+
+	// --- /review: code-review змін/файла ---
+	pi.registerCommand("review", {
+		description: "Code-review змін або файлу: /review [шлях] (default: git diff)",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const target = args.trim();
+			let diff = "";
+			try {
+				if (target) {
+					const res = await pi.exec("git", ["diff", "--", target], { cwd: ctx.cwd });
+					diff = res.stdout;
+					if (!diff.trim()) {
+						const stat = await pi.exec("git", ["ls-files", "--error-unmatch", target], { cwd: ctx.cwd });
+						if (stat.code === 0) {
+							const file = await fs.readFile(path.join(ctx.cwd, target), "utf8");
+							diff = `--- a/${target}\n+++ b/${target}\n${file}`;
+						}
+					}
+				} else {
+					const res = await pi.exec("git", ["diff", "HEAD"], { cwd: ctx.cwd });
+					diff = res.stdout || (await pi.exec("git", ["diff", "--cached"], { cwd: ctx.cwd })).stdout;
+				}
+			} catch (err) {
+				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
+				return;
+			}
+			if (!diff.trim()) {
+				ctx.ui.notify("Немає змін для review (порожній git diff)", "info");
+				return;
+			}
+			const truncated = diff.length > 60_000 ? diff.slice(0, 60_000) + "\n... (обрізано)" : diff;
+			pi.sendUserMessage(
+				`Зроби code-review цих змін. Вкажи: проблеми коректності, безпеку, Стиль/чіткість, та конкретні пропозиції. Не редагуй файли.\n\nДiff:\n${truncated}`,
+				{ deliverAs: "steer" },
+			);
+			ctx.ui.notify("Запит на review надіслано", "info");
+		},
+	});
+
+	// --- /pr: git-флоу (diff → опис → push) ---
+	pi.registerCommand("pr", {
+		description: "Git-флоу: показати diff, запросити опис, запушити гілку: /pr [title]",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			try {
+				const branch = (await pi.exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: ctx.cwd })).stdout.trim();
+				if (!branch || branch === "HEAD") {
+					ctx.ui.notify("Не в git-репозиторії або detached HEAD", "warning");
+					return;
+				}
+				const diff = (await pi.exec("git", ["diff", "HEAD"], { cwd: ctx.cwd })).stdout;
+				const staged = (await pi.exec("git", ["diff", "--cached", "--stat"], { cwd: ctx.cwd })).stdout;
+				if (!diff.trim() && !staged.trim()) {
+					ctx.ui.notify("Немає змін для PR", "info");
+					return;
+				}
+				const title = args.trim() || `Update ${branch}`;
+				const summary = `Гілка: ${branch}\nЗмін: ${(diff + staged).split("\n").length} рядків`;
+				const ok = await ctx.ui.confirm("Створити PR?", `${title}\n\n${summary}\n\nЗапушити гілку ${branch} та створити PR?`);
+				if (!ok) {
+					ctx.ui.notify("Скасовано", "info");
+					return;
+				}
+				const add = await pi.exec("git", ["add", "-A"], { cwd: ctx.cwd });
+				if (add.code !== 0) throw new Error(add.stderr || "git add failed");
+				const commit = await pi.exec("git", ["commit", "-m", title], { cwd: ctx.cwd });
+				if (commit.code !== 0) throw new Error(commit.stderr || "git commit failed");
+				const push = await pi.exec("git", ["push", "-u", "origin", branch], { cwd: ctx.cwd });
+				if (push.code !== 0) throw new Error(push.stderr || "git push failed");
+				ctx.ui.notify(`✅ Запушено ${branch}. Створи PR на GitHub для перегляду.`, "info");
+			} catch (err) {
+				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
+			}
+		},
+	});
+
+	// --- /clean: прибрати сміття ---
+	pi.registerCommand("clean", {
+		description: "Прибрати кеші/логи/артефакти з confirm: /clean",
+		handler: async (_args, ctx: ExtensionCommandContext) => {
+			const patterns = [
+				"node_modules/.cache",
+				"**/__pycache__",
+				"**/*.pyc",
+				"**/*.log",
+				".pytest_cache",
+				".mypy_cache",
+				"dist",
+				"build",
+				"*.tmp",
+			];
+			const ok = await ctx.ui.confirm(
+				"Прибрати сміття?",
+				`Буде видалено в ${ctx.cwd}:\n${patterns.map((p) => `  • ${p}`).join("\n")}`,
+			);
+			if (!ok) {
+				ctx.ui.notify("Скасовано", "info");
+				return;
+			}
+			let removed = 0;
+			const errors: string[] = [];
+			for (const pat of patterns) {
+				try {
+					const res = await pi.exec("bash", ["-c", `find . -name '${pat}' -not -path '*/node_modules/*/node_modules/*' -exec rm -rf {} + 2>/dev/null; true`], { cwd: ctx.cwd, timeout: 30_000 });
+					if (res.code !== 0 && res.stderr.trim()) errors.push(res.stderr.trim().split("\n")[0]);
+				} catch {
+					/* ігноруємо індивідуальні помилки */
+				}
+			}
+			removed = patterns.length;
+			ctx.ui.notify(`🧹 Прибрано ${removed} типів сміття${errors.length ? ` (попередження: ${errors.length})` : ""}`, "info");
+		},
+	});
+
+	// --- /model: перемкнути модель ---
+	pi.registerCommand("model", {
+		description: "Перемкнути модель сесії: /model [provider/model] (без аргументів — список)",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const arg = args.trim();
+			if (!arg) {
+				const models = ctx.modelRegistry.getAll();
+				const items = models.slice(0, 50).map((m) => `${m.provider}/${m.id}`);
+				const selected = await ctx.ui.select("Модель", items);
+				if (!selected) return;
+				const [provider, ...rest] = selected.split("/");
+				const model = ctx.modelRegistry.find(provider, rest.join("/"));
+				if (model) {
+					const ok = await pi.setModel(model);
+					ctx.ui.notify(ok ? `Модель: ${selected}` : `Не вдалося перемкнути на ${selected}`, ok ? "info" : "error");
+				}
+				return;
+			}
+			const [provider, ...rest] = arg.split("/");
+			const model = ctx.modelRegistry.find(provider, rest.join("/"));
+			if (!model) {
+				ctx.ui.notify(`Модель ${arg} не знайдено. Використай /model без аргументів для списку.`, "warning");
+				return;
+			}
+			const ok = await pi.setModel(model);
+			ctx.ui.notify(ok ? `Модель: ${arg}` : `Не вдалося перемкнути на ${arg}`, ok ? "info" : "error");
+		},
+	});
+
+	// --- /copy: скопіювати останню відповідь ---
+	pi.registerCommand("copy", {
+		description: "Скопіювати останню відповідь моделі в буфер обміну: /copy",
+		handler: async (_args, ctx: ExtensionCommandContext) => {
+			const entries = ctx.sessionManager.getEntries();
+			const lastAssistant = [...entries].reverse().find((e) => e.type === "message" && (e as any).message?.role === "assistant");
+			const msg = (lastAssistant as any)?.message;
+			if (!msg) {
+				ctx.ui.notify("Немає відповіді моделі для копіювання", "warning");
+				return;
+			}
+			const parts = Array.isArray(msg.content) ? msg.content : [msg.content];
+			const text = parts
+				.map((p: any) => (typeof p === "string" ? p : p?.type === "text" ? p.text : ""))
+				.filter(Boolean)
+				.join("\n");
+			if (!text.trim()) {
+				ctx.ui.notify("Порожня відповідь", "warning");
+				return;
+			}
+			try {
+				const cmd = process.platform === "darwin" ? "pbcopy" : process.platform === "win32" ? "clip" : "xclip -selection clipboard";
+				const res = await pi.exec("bash", ["-c", cmd], { cwd: ctx.cwd });
+				if (res.code !== 0) throw new Error(res.stderr || "копіювання не вдалося");
+				ctx.ui.notify("📋 Скопійовано в буфер", "info");
+			} catch {
+				// фолбек: показати текст, щоб скопіювати вручну
+				ctx.ui.notify(text.slice(0, 2000), "info");
+			}
+		},
+	});
+
+	// --- /replay: пере-запустити останню відповідь ---
+	pi.registerCommand("replay", {
+		description: "Пере-запустити останню відповідь моделі (повторити останній запит): /replay",
+		handler: async (_args, ctx: ExtensionCommandContext) => {
+			const entries = ctx.sessionManager.getEntries();
+			const lastUser = [...entries].reverse().find((e) => e.type === "message" && (e as any).message?.role === "user");
+			const msg = (lastUser as any)?.message;
+			if (!msg) {
+				ctx.ui.notify("Немає запиту користувача для повтору", "warning");
+				return;
+			}
+			const parts = Array.isArray(msg.content) ? msg.content : [msg.content];
+			const text = parts
+				.map((p: any) => (typeof p === "string" ? p : p?.type === "text" ? p.text : ""))
+				.filter(Boolean)
+				.join("\n");
+			if (!text.trim()) {
+				ctx.ui.notify("Порожній запит", "warning");
+				return;
+			}
+			pi.sendUserMessage(text, { deliverAs: "followUp" });
+			ctx.ui.notify("🔁 Повторено останній запит", "info");
 		},
 	});
 }
