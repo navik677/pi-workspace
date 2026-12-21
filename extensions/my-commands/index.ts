@@ -20,6 +20,9 @@
  *   /deps            — аудит залежностей (npm audit / pip-audit)
  *   /translate [мова] — перекласти останню відповідь моделі
  *   /format          — відформатувати код у буфері/файлі
+ *   /bookmark [n]    — закладка на позицію / перегляд закладок
+ *   /watch [інтервал] — віджет-монітор системи (CPU/RAM/диск)
+ *   /export-md [шлях] — експорт сесії в Markdown
  *
  * Встановлено в ~/.pi/agent/extensions/my-commands/ → підхопиться автоматично.
  * Після змін: /reload
@@ -27,11 +30,13 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
+import os from "node:os";
 import { Text } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 const NOTE_TYPE = "my-note";
 const TODO_TYPE = "my-todo";
+const BOOKMARK_TYPE = "my-bookmark";
 
 interface SessionInfo {
 	file: string;
@@ -210,6 +215,14 @@ export default function (pi: ExtensionAPI) {
 	pi.registerEntryRenderer<{ text: string }>(TODO_TYPE, (entry) => {
 		const text = entry.data?.text ?? "?";
 		return new Text(`⬜ [todo] ${text}`, 0, 0);
+	});
+
+	// --- Рендерер закладок ---
+	pi.registerEntryRenderer<{ note?: string; at?: string }>(BOOKMARK_TYPE, (entry, { expanded }) => {
+		const note = entry.data?.note;
+		const at = entry.data?.at?.slice(0, 8) ?? "";
+		const base = `🔖 [закладка]${note ? ` ${note}` : ""}${at ? ` (${at})` : ""}`;
+		return expanded ? new Text(`${base}\n   entry: ${entry.data?.at ?? "?"}`, 0, 0) : new Text(base, 0, 0);
 	});
 
 	// --- /todo: додати задачу ---
@@ -589,6 +602,144 @@ export default function (pi: ExtensionAPI) {
 				const res = await pi.exec(cmd[0], cmd.slice(1), { cwd: ctx.cwd, timeout: 60_000 });
 				if (res.code !== 0) throw new Error(res.stderr || res.stdout || "форматування не вдалося");
 				ctx.ui.notify(`✅ Відформатовано: ${target}`, "info");
+			} catch (err) {
+				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
+			}
+		},
+	});
+
+	// --- /bookmark: закладки у сесії ---
+	pi.registerCommand("bookmark", {
+		description: "Закладка: /bookmark [нотатка] — поточна позиція; /bookmark list — список",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const arg = args.trim();
+
+			if (arg === "list" || arg === "ls") {
+				const marks = ctx.sessionManager
+					.getBranch()
+					.filter((e) => e.type === "custom" && (e as any).customType === BOOKMARK_TYPE)
+					.map((e) => (e as any));
+				if (marks.length === 0) {
+					ctx.ui.notify("Закладок немає. Додай: /bookmark [нотатка]", "info");
+					return;
+				}
+				const items = marks.map((m, i) => {
+					const label = ctx.sessionManager.getLabel(m.id);
+					return `${i + 1}. ${m.data?.note || m.id}${label ? ` — ${label}` : ""}`;
+				});
+				const selected = await ctx.ui.select("Закладки", items);
+				if (!selected) return;
+				const mark = marks[items.indexOf(selected)];
+				if (!mark) return;
+				// Пропонуємо перейти до закладки через tree-навігацію
+				const go = await ctx.ui.confirm("Перейти?", `Перейти до закладки ${mark.id}?`);
+				if (go) {
+					await ctx.navigateTree(mark.id);
+				}
+				return;
+			}
+
+			// Додати закладку на поточну позицію
+			const leafId = ctx.sessionManager.getLeafId();
+			if (!leafId) {
+				ctx.ui.notify("Немає поточної позиції в сесії", "warning");
+				return;
+			}
+			pi.appendEntry(BOOKMARK_TYPE, { note: arg || undefined, at: leafId });
+			if (arg) pi.setLabel(leafId, `🔖 ${arg}`);
+			ctx.ui.notify(arg ? `🔖 Закладку додано: ${arg}` : "🔖 Закладку додано", "info");
+		},
+	});
+
+	// --- /watch: віджет-монітор системи ---
+	let watchTimer: ReturnType<typeof setInterval> | undefined;
+	let watchStop = false;
+
+	const stopWatch = () => {
+		watchStop = true;
+		if (watchTimer) clearInterval(watchTimer);
+		watchTimer = undefined;
+	};
+
+	pi.on("session_shutdown", async () => {
+		stopWatch();
+	});
+
+	pi.registerCommand("watch", {
+		description: "Віджет-монітор системи: /watch [start|stop|інтервал_сек] (default: 3с)",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const arg = args.trim().toLowerCase();
+
+			if (arg === "stop") {
+				stopWatch();
+				ctx.ui.setWidget("system-watch", undefined);
+				ctx.ui.notify("📉 Монітор зупинено", "info");
+				return;
+			}
+
+			const intervalSec = arg && arg !== "start" ? parseInt(arg) : 3;
+			const intervalMs = Math.min(Math.max(intervalSec || 3, 1), 60) * 1000;
+
+			if (ctx.mode !== "tui") {
+				ctx.ui.notify("/watch працює тільки в TUI", "warning");
+				return;
+			}
+
+			watchStop = false;
+			if (watchTimer) clearInterval(watchTimer);
+
+			const renderWatch = async () => {
+				if (watchStop) return;
+				try {
+					const load = os.loadavg()[0].toFixed(2);
+					const memUsed = ((os.totalmem() - os.freemem()) / 1024 ** 3).toFixed(1);
+					const memTotal = (os.totalmem() / 1024 ** 3).toFixed(0);
+					const df = await pi.exec("df", ["-h", ctx.cwd], { timeout: 5_000 });
+					const dfLine = df.stdout.trim().split("\n")[1]?.split(/\s+/) ?? [];
+					const disk = dfLine[4] ? `${dfLine[4]} used (${dfLine[3]})` : "н/д";
+					ctx.ui.setWidget("system-watch", [
+						`📊 load=${load}  RAM=${memUsed}/${memTotal}G  Диск=${disk}`,
+					]);
+				} catch {
+					/* мовчки пропускаємо помилки оновлення */
+				}
+			};
+
+			await renderWatch();
+			watchTimer = setInterval(renderWatch, intervalMs);
+			ctx.ui.notify(`📈 Моніатор увімкнено (оновлення кожні ${intervalMs / 1000}с). Stop: /watch stop`, "info");
+		},
+	});
+
+	// --- /export-md: експорт сесії в Markdown ---
+	pi.registerCommand("export-md", {
+		description: "Експорт сесії в Markdown: /export-md [шлях] (default: <session>-export.md)",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const arg = args.trim();
+			const outPath = arg
+				? path.resolve(ctx.cwd, arg)
+				: path.join(ctx.cwd, `session-${ctx.sessionManager.getSessionId().slice(0, 8)}-export.md`);
+
+			const entries = ctx.sessionManager.getBranch();
+			const lines: string[] = [`# Експорт сесії ${ctx.sessionManager.getSessionId().slice(0, 8)}`, ""];
+
+			for (const e of entries) {
+				if (e.type !== "message") continue;
+				const msg = (e as any).message;
+				if (!msg || msg.role === "system") continue;
+				const role = msg.role === "user" ? "👤 Користувач" : msg.role === "assistant" ? "🤖 Асистент" : "🔧 Інструмент";
+				const parts = Array.isArray(msg.content) ? msg.content : [msg.content];
+				const text = parts
+					.map((p: any) => (typeof p === "string" ? p : p?.type === "text" ? p.text : ""))
+					.filter(Boolean)
+					.join("\n");
+				if (!text.trim()) continue;
+				lines.push(`## ${role}`, "", text.trim(), "");
+			}
+
+			try {
+				await fs.writeFile(outPath, lines.join("\n"), "utf8");
+				ctx.ui.notify(`✅ Експортовано: ${outPath} (${lines.filter((l) => l.startsWith("##")).length} повідомлень)`, "info");
 			} catch (err) {
 				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
 			}
