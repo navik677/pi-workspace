@@ -1,52 +1,67 @@
-# pi-commands
+# pi-workspace
 
-Кастомні slash-команди та обгортки для [pi](https://github.com/earendil-works/pi) (AI coding agent).
+Повний workspace для [pi](https://github.com/earendil-works/pi): інтерактивні
+запитання через popup, slash-команди та термінал-обгортки. Все версіоноване в
+репо і підключається symlink'ами — правки в репо одразу діють у pi.
 
-## Команди (slash-команди в TUI pi)
+## Workflow: питання через popup
+
+Глобальний `AGENTS.md` (симлінк в `~/.pi/agent/AGENTS.md`) встановлює правило:
+коли агенту потрібне рішення користувача — він **не пише питання текстом**, а
+викликає один із інструментів:
+
+| Інструмент | Коли | Що бачить користувач |
+|---|---|---|
+| `question` | є 2–5 варіантів рішення | popup: ↑↓ вибір, Enter, або "Type something." |
+| `confirm` | так/ні, деструктивні дії | діалог Confirm/Cancel |
+| `input` | вільна відповідь | поле вводу |
+
+Якщо popup скасовано — агент не повторює питання, а діє за замовчуванням і
+казе про припущення. У не-TUI режимах інструменти повертають текст, тож
+агент питання не втрачає.
+
+## Slash-команди (розширення `my-commands`)
 
 | Команда | Опис |
 |---|---|
-| `/btw <питання>` | Побічне питання — доставляється як steer, модель відповідає стисло без змін файлів |
-| `/sessions [n]` | Інтерактивний список останніх сесій (дата, cwd, к-сть повідомлень) |
-| `/status` | Модель, thinking level, cwd, використання контексту, стан |
-| `/note <текст>` | Зберегти нотатку в сесії (рендериться у TUI) |
-| `/summary` | Попросити модель підсумувати розмову |
-| `/todo <текст>` | Додати задачу в сесію |
-| `/todos` | Показати список задач |
-| `/commit <msg>` | `git add -A && git commit -m <msg>` |
-| `/disk [шлях]` | Розмір папки (`du -sh`) |
+| `/btw <питання>` | Побічне питання (steer, стискаєcontext) |
+| `/sessions [n]` | Список останніх сесій з вибором |
+| `/status` | Модель, thinking, cwd, контекст, стан |
+| `/note <текст>` | Нотатка в сесії |
+| `/summary` | Підсумок розмови від моделі |
+| `/todo <текст>` / `/todos` | Задачі сесії |
+| `/commit <msg>` | git add -A && git commit |
+| `/disk [шлях]` | Розмір папки (du -sh) |
 
-## Обгортки (термінал)
+## Термінал-обгортки
 
 | Скрипт | Опис |
 |---|---|
-| `pi-sessions [n]` | Список останніх сесій без запуску TUI |
-| `piq "питання"` | Швидкий запит до pi без TUI (`--print --no-session -nt`) |
+| `pi-sessions [n]` | Список сесій без запуску TUI |
+| `piq "питання"` | Швидкий запит без TUI |
 
 ## Встановлення
 
 ```bash
-git clone <this-repo> ~/gits/pi-commands
-cd ~/gits/pi-commands
-
-# Розширення: symlink у авто-discovery папку pi (або копіюйте файл)
-ln -s "$PWD/extensions/my-commands" ~/.pi/agent/extensions/my-commands
-
-# Обгортки у PATH
-ln -s "$PWD/bin/pi-sessions" "$PWD/bin/piq" ~/.local/bin/
+git clone <this-repo> ~/gits/pi-workspace
+cd ~/gits/pi-workspace
+./install.sh        # ідемпотентні symlink'и в ~/.pi/agent та ~/.local/bin
 ```
 
-Після встановлення або змін: `/reload` у pi (або перезапуск).
+Потім `/reload` у pi (або перезапуск).
 
 ## Структура
 
 ```
-extensions/my-commands/index.ts   # розширення pi (реєструє slash-команди)
-bin/pi-sessions                   # список сесій (python3, без pi)
-bin/piq                           # швидкий non-interactive запит
+AGENTS.md                     # глобальні правила поведінки (popup-workflow)
+install.sh                    # підключення до pi
+extensions/ask-user/index.ts  # інструменти question / confirm / input
+extensions/my-commands/...    # slash-команди
+bin/pi-sessions, bin/piq      # обгортки
 ```
 
-## Додавання команди
+## Додавання команди/інструмента
 
-Відредагуйте `extensions/my-commands/index.ts`, додайте `pi.registerCommand("name", {...})`,
-потім `/reload` у pi. Документація: `docs/extensions.md` у репозиторії pi.
+1. Правка у `extensions/.../index.ts` (`pi.registerCommand` / `pi.registerTool`)
+2. `/reload` у pi
+3. Коміт у репо — symlink'и все роблять самі

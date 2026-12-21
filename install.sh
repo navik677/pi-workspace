@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# install.sh — підключає pi-workspace до pi через symlink'и (ідемпотентний)
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
+BIN_DIR="$HOME/.local/bin"
+
+mkdir -p "$AGENT_DIR/extensions" "$BIN_DIR"
+
+link() { # link <src> <dst>
+  local src="$1" dst="$2"
+  if [ -L "$dst" ]; then
+    rm "$dst"
+  elif [ -e "$dst" ]; then
+    echo "SKIP: $dst уже існує і не є symlink (видалили вручну?)" >&2
+    return 1
+  fi
+  ln -s "$src" "$dst"
+  echo "OK: $dst -> $src"
+}
+
+link "$REPO/extensions/my-commands" "$AGENT_DIR/extensions/my-commands"
+link "$REPO/extensions/ask-user" "$AGENT_DIR/extensions/ask-user"
+link "$REPO/AGENTS.md" "$AGENT_DIR/AGENTS.md"
+link "$REPO/bin/pi-sessions" "$BIN_DIR/pi-sessions"
+link "$REPO/bin/piq" "$BIN_DIR/piq"
+
+echo
+echo "Готово. У pi виконай /reload (або перезапусти)."
