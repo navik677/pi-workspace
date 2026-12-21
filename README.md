@@ -38,6 +38,10 @@
 | `/model [p/id]` | Перемкнути модель сесії (без аргументів — список) |
 | `/copy` | Скопіювати останню відповідь моделі в буфер |
 | `/replay` | Пере-запустити останній запит користувача |
+| `/git` | Короткий git-стан (гілка, status, коміти) |
+| `/deps [npm\|pip]` | Аудит залежностей (npm audit / pip-audit) |
+| `/translate [мова]` | Перекласти останню відповідь моделі |
+| `/format <шлях>` | Відформатувати код (prettier/ruff/gofmt) |
 
 ## Термінал-обгортки
 
@@ -63,6 +67,7 @@ AGENTS.md                     # глобальні правила поведін
 install.sh                    # підключення до pi
 extensions/ask-user/index.ts  # інструменти question / confirm / input
 extensions/my-commands/...    # slash-команди
+extensions/session-stats/...  # статус-лінія: turns, токени, вартість
 bin/pi-sessions, bin/piq      # обгортки
 ```
 

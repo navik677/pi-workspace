@@ -16,6 +16,10 @@
  *   /model [p/id]    — перемкнути модель сесії
  *   /copy            — скопіювати останню відповідь моделі в буфер
  *   /replay          — пере-запустити останню відповідь моделі
+ *   /git             — короткий git-стан (гілка, status, останні коміти)
+ *   /deps            — аудит залежностей (npm audit / pip-audit)
+ *   /translate [мова] — перекласти останню відповідь моделі
+ *   /format          — відформатувати код у буфері/файлі
  *
  * Встановлено в ~/.pi/agent/extensions/my-commands/ → підхопиться автоматично.
  * Після змін: /reload
@@ -490,4 +494,127 @@ export default function (pi: ExtensionAPI) {
 			ctx.ui.notify("🔁 Повторено останній запит", "info");
 		},
 	});
+
+	// --- /git: короткий git-стан ---
+	pi.registerCommand("git", {
+		description: "Показати git-стан: гілка, status, останні коміти: /git",
+		handler: async (_args, ctx: ExtensionCommandContext) => {
+			try {
+				const branch = (await pi.exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: ctx.cwd })).stdout.trim();
+				if (!branch || branch === "HEAD") {
+					ctx.ui.notify("Не в git-репозиторії", "warning");
+					return;
+				}
+				const status = (await pi.exec("git", ["status", "--short", "--branch"], { cwd: ctx.cwd })).stdout.trim();
+				const log = (await pi.exec("git", ["log", "--oneline", "-5"], { cwd: ctx.cwd })).stdout.trim();
+				const lines = [`🌿 ${branch}`, "", status || "(чисто)", "", "Останні коміти:", log];
+				ctx.ui.notify(lines.join("\n"), "info");
+			} catch (err) {
+				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
+			}
+		},
+	});
+
+	// --- /deps: аудит залежностей ---
+	pi.registerCommand("deps", {
+		description: "Аудит залежностей: /deps [npm|pip] (auto-detect за файлами проєкту)",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const kind = args.trim();
+			try {
+				let res;
+				if (kind === "pip" || (!kind && (await fileExists(path.join(ctx.cwd, "requirements.txt"))))) {
+					res = await pi.exec("bash", ["-c", "pip install pip-audit 2>/dev/null; pip-audit -r requirements.txt 2>&1 | tail -30 || echo 'pip-audit недоступний; спробуй: pip install pip-audit'"], { cwd: ctx.cwd, timeout: 60_000 });
+				} else {
+					res = await pi.exec("npm", ["audit", "--json"], { cwd: ctx.cwd, timeout: 60_000 });
+					// npm audit повертає ненульовий код при знайдених вразливостях — це нормально
+					const out = res.stdout.trim();
+					let summary = out;
+					try {
+						const data = JSON.parse(out);
+						const v = data.metadata?.vulnerabilities ?? {};
+						summary = `Вразливості: critical=${v.critical ?? 0} high=${v.high ?? 0} moderate=${v.moderate ?? 0} low=${v.low ?? 0}`;
+					} catch {
+						/* якщо не JSON — показуємо як є */
+					}
+					res = { ...res, stdout: summary + (out ? `\n\n${out.slice(0, 1500)}` : "") };
+				}
+				ctx.ui.notify(res.stdout.trim() || res.stderr.trim() || "(порожній вивід)", "info");
+			} catch (err) {
+				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
+			}
+		},
+	});
+
+	// --- /translate: перекласти останню відповідь ---
+	pi.registerCommand("translate", {
+		description: "Перекласти останню відповідь моделі: /translate [мова] (default: українська)",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const lang = args.trim() || "українська";
+			const text = lastAssistantText(ctx.sessionManager.getEntries());
+			if (!text) {
+				ctx.ui.notify("Немає відповіді моделі для перекладу", "warning");
+				return;
+			}
+			pi.sendUserMessage(
+				`Переклажи цей текст на ${lang}. Поверни тільки переклад, без коментарів:\n\n${text.slice(0, 20_000)}`,
+				{ deliverAs: "steer" },
+			);
+			ctx.ui.notify(`Запит на переклад (${lang}) надіслано`, "info");
+		},
+	});
+
+	// --- /format: відформатувати код ---
+	pi.registerCommand("format", {
+		description: "Відформатувати код у файлі: /format <шлях> (prettier/ruff/gofmt auto-detect)",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const target = args.trim();
+			if (!target) {
+				ctx.ui.notify("Використання: /format <шлях до файлу>", "warning");
+				return;
+			}
+			const ext = path.extname(target).toLowerCase();
+			let cmd: string[] | null = null;
+			if ([".ts", ".tsx", ".js", ".jsx", ".json", ".css", ".md", ".html"].includes(ext)) {
+				cmd = ["npx", "prettier", "--write", target];
+			} else if (ext === ".py") {
+				cmd = ["ruff", "format", target];
+			} else if (ext === ".go") {
+				cmd = ["gofmt", "-w", target];
+			}
+			if (!cmd) {
+				ctx.ui.notify(`Форматер не визначено для ${ext || "?"}. Підтримуються: ts/js/json/css/md/html, py, go`, "warning");
+				return;
+			}
+			try {
+				const res = await pi.exec(cmd[0], cmd.slice(1), { cwd: ctx.cwd, timeout: 60_000 });
+				if (res.code !== 0) throw new Error(res.stderr || res.stdout || "форматування не вдалося");
+				ctx.ui.notify(`✅ Відформатовано: ${target}`, "info");
+			} catch (err) {
+				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
+			}
+		},
+	});
+}
+
+// --- хелпери ---
+
+async function fileExists(p: string): Promise<boolean> {
+	try {
+		await fs.stat(p);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function lastAssistantText(entries: any[]): string | null {
+	const last = [...entries].reverse().find((e) => e.type === "message" && e.message?.role === "assistant");
+	const msg = last?.message;
+	if (!msg) return null;
+	const parts = Array.isArray(msg.content) ? msg.content : [msg.content];
+	const text = parts
+		.map((p: any) => (typeof p === "string" ? p : p?.type === "text" ? p.text : ""))
+		.filter(Boolean)
+		.join("\n");
+	return text.trim() || null;
 }
