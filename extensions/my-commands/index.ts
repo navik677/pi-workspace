@@ -41,6 +41,13 @@ const NOTE_TYPE = "my-note";
 const TODO_TYPE = "my-todo";
 const BOOKMARK_TYPE = "my-bookmark";
 
+interface TodoItem {
+	id: number;
+	text: string;
+	done: boolean;
+	created: string;
+}
+
 interface SessionInfo {
 	file: string;
 	id: string;
@@ -228,35 +235,98 @@ export default function (pi: ExtensionAPI) {
 		return expanded ? new Text(`${base}\n   entry: ${entry.data?.at ?? "?"}`, 0, 0) : new Text(base, 0, 0);
 	});
 
-	// --- /todo: додати задачу ---
+	// --- /todo: повний CRUD з файловим зберіганням ---
+	// Файл: <cwd>/.pi-todos.json (додай у .gitignore)
 	pi.registerCommand("todo", {
-		description: "Додати задачу: /todo <текст> (список: /todos)",
-		handler: async (args, ctx: ExtensionCommandContext) => {
-			const text = args.trim();
-			if (!text) {
-				ctx.ui.notify("Використання: /todo <текст>", "warning");
-				return;
-			}
-			pi.appendEntry(TODO_TYPE, { text });
-			ctx.ui.notify(`Задачу додано: ${text}`, "info");
+		description: "Задачі проєкту: /todo [add|done|rm|clear|list] — /todo <текст> = add",
+		getArgumentCompletions: (prefix) => {
+			const subs = ["add", "done", "rm", "clear", "list"];
+			const matches = subs.filter((s) => s.startsWith(prefix));
+			return matches.length > 0 ? matches.map((s) => ({ value: s, label: s })) : null;
 		},
-	});
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const file = path.join(ctx.cwd, ".pi-todos.json");
+			const arg = args.trim();
 
-	// --- /todos: список задач ---
-	pi.registerCommand("todos", {
-		description: "Показати список задач сесії",
-		handler: async (_args, ctx: ExtensionCommandContext) => {
-			const todos = ctx.sessionManager
-				.getEntries()
-				.filter((e) => e.type === "custom" && (e as any).customType === TODO_TYPE)
-				.map((e) => (e as any).data as { text: string });
+			const load = async (): Promise<TodoItem[]> => {
+				try {
+					return JSON.parse(await fs.readFile(file, "utf8"));
+				} catch {
+					return [];
+				}
+			};
+			const save = async (todos: TodoItem[]) => {
+				await fs.writeFile(file, JSON.stringify(todos, null, 2), "utf8");
+			};
 
-			if (todos.length === 0) {
-				ctx.ui.notify("Задач немає. Додай: /todo <текст>", "info");
+			let todos = await load();
+
+			// /todo list (або просто /todo без аргументів) — список
+			if (!arg || arg === "list" || arg === "ls") {
+				if (todos.length === 0) {
+					ctx.ui.notify("Задач немає. Додай: /todo <текст>", "info");
+					return;
+				}
+				const lines = todos.map((t) => `${t.done ? "✅" : "⬜"} ${t.id}. ${t.text}`);
+				const doneCount = todos.filter((t) => t.done).length;
+				ctx.ui.notify(`${lines.join("\n")}\n\nВиконано: ${doneCount}/${todos.length}`, "info");
 				return;
 			}
-			const lines = todos.map((t, i) => `⬜ ${i + 1}. ${t.text}`);
-			ctx.ui.notify(`${lines.join("\n")}\n\nВсього: ${todos.length}`, "info");
+
+			// /todo clear — очистити виконані
+			if (arg === "clear") {
+				const before = todos.length;
+				todos = todos.filter((t) => !t.done);
+				await save(todos);
+				ctx.ui.notify(`🧹 Прибрано ${before - todos.length} виконаних задач`, "info");
+				return;
+			}
+
+			// /todo done <id> | /todo rm <id>
+			const sub = arg.split(/\s+/);
+			if (["done", "rm", "del", "add"].includes(sub[0].toLowerCase())) {
+				const action = sub[0].toLowerCase();
+				const id = parseInt(sub[1]);
+				const text = sub.slice(1).join(" ");
+
+				if (action === "add") {
+					if (!text) {
+						ctx.ui.notify("Використання: /todo add <текст>", "warning");
+						return;
+					}
+					const nextId = todos.reduce((m, t) => Math.max(m, t.id), 0) + 1;
+					todos.push({ id: nextId, text, done: false, created: new Date().toISOString() });
+					await save(todos);
+					ctx.ui.notify(`⬜ Додано #${nextId}: ${text}`, "info");
+					return;
+				}
+
+				if (isNaN(id)) {
+					ctx.ui.notify("Використання: /todo done <id> або /todo rm <id>", "warning");
+					return;
+				}
+				const idx = todos.findIndex((t) => t.id === id);
+				if (idx === -1) {
+					ctx.ui.notify(`Задачі #${id} немає`, "warning");
+					return;
+				}
+				if (action === "rm" || action === "del") {
+					const [removed] = todos.splice(idx, 1);
+					await save(todos);
+					ctx.ui.notify(`🗑️ Видалено #${id}: ${removed.text}`, "info");
+				} else {
+					todos[idx].done = !todos[idx].done;
+					await save(todos);
+					ctx.ui.notify(`${todos[idx].done ? "✅ Виконано" : "⬜ Повернуто в роботу"}: #${id} ${todos[idx].text}`, "info");
+				}
+				return;
+			}
+
+			// /todo <текст> — додати (швидкий шлях)
+			const nextId = todos.reduce((m, t) => Math.max(m, t.id), 0) + 1;
+			todos.push({ id: nextId, text: arg, done: false, created: new Date().toISOString() });
+			await save(todos);
+			ctx.ui.notify(`⬜ Додано #${nextId}: ${arg}`, "info");
 		},
 	});
 

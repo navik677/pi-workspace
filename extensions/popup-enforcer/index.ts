@@ -66,13 +66,13 @@ function extractQuestion(text: string): string | null {
 	return text.slice(-200).trim() || null;
 }
 
-// Згенерувати варіанти на основі тексту питання (дуже просто: так/ні/скасувати)
-function guessOptions(question: string): Array<{ label: string; description?: string }> {
+// Фолбек-варіанти, якщо модель недоступна
+function fallbackOptions(question: string): Array<{ label: string; description?: string }> {
 	const q = question.toLowerCase();
-	if (/\b(так|чи|або|підтверд|схвал|дозвол)/.test(q)) {
+	if (/(так|чи|підтверд|схвал|дозвол)/.test(q)) {
 		return [
 			{ label: "Так", description: "Підтверджую" },
-			{ label: "Ні", description: "відхилити" },
+			{ label: "Ні", description: "Відхилити" },
 		];
 	}
 	return [
@@ -80,6 +80,62 @@ function guessOptions(question: string): Array<{ label: string; description?: st
 		{ label: "Ні", description: "Ні, зміни щось" },
 		{ label: "Пропустити", description: "Пропусти цей крок" },
 	];
+}
+
+const OPTION_GEN_PROMPT = `Твоя задача: з тексту відповіді асистента витягни ПИТАННЯ, яке він поставив користувачу, і згенеруй 2-5 ЛОГІЧНИХ варіантів відповіді на це питання.
+
+Варіанти мають бути:
+- конкретними діями/рішеннями (не "так/ні" якщо є реальний вибір)
+- короткими (до 60 символів), мовою питання
+- взаємовиключними, що покривають реалістичні сценарії
+
+Відповідай ТІЛЬКИ валідним JSON без markdown-огороджень:
+{"question": "текст питання", "options": [{"label": "варіант", "description": "коротке пояснення (опціонально)"}]}`;
+
+interface GeneratedQuestion {
+	question: string;
+	options: Array<{ label: string; description?: string }>;
+}
+
+// Згенерувати питання + смислові варіанти через модель (з фолбеком)
+async function generateQuestion(
+	ctx: any,
+	text: string,
+): Promise<GeneratedQuestion | null> {
+	const fallbackQ = extractQuestion(text);
+	if (!fallbackQ) return null;
+
+	try {
+		if (!ctx.model) throw new Error("no model");
+		const response = await ctx.modelRegistry.complete(
+			ctx.model,
+			{
+				systemPrompt: OPTION_GEN_PROMPT,
+				messages: [{ role: "user", content: [{ type: "text", text }], timestamp: Date.now() }],
+			},
+			{ signal: ctx.signal },
+		);
+		const raw = response.content
+			.filter((c: any) => c.type === "text")
+			.map((c: any) => c.text)
+			.join("\n");
+		// Витягнути JSON з відповіді (модель може додати text навколо)
+		const match = raw.match(/\{[\s\S]*\}/);
+		if (!match) throw new Error("no JSON");
+		const parsed = JSON.parse(match[0]) as GeneratedQuestion;
+		if (!parsed.question || !Array.isArray(parsed.options) || parsed.options.length < 2) {
+			throw new Error("bad shape");
+		}
+		// Валідувати варіанти
+		parsed.options = parsed.options
+			.filter((o) => o && typeof o.label === "string" && o.label.trim())
+			.slice(0, 5)
+			.map((o) => ({ label: o.label.trim().slice(0, 80), description: o.description?.trim().slice(0, 120) || undefined }));
+		if (parsed.options.length < 2) throw new Error("too few options");
+		return parsed;
+	} catch {
+		return { question: fallbackQ, options: fallbackOptions(fallbackQ) };
+	}
 }
 
 export default function (pi: ExtensionAPI) {
@@ -106,9 +162,9 @@ export default function (pi: ExtensionAPI) {
 
 	// 2. DETECTOR: якщо модель поставила питання текстом і не використала popup
 	pi.on("message_end", async (event, ctx) => {
-		// Тільки assistant-повідомлення, тільки TUI, тільки після завершення
+		// Тільки assistant-повідомлення; select/input працюють і в TUI, і в RPC
 		if (event.message.role !== "assistant") return;
-		if (ctx.mode !== "tui") return;
+		if (!ctx.hasUI) return;
 		if (usedPopupThisTurn) return; // popup уже був — не дублюємо
 
 		const textParts = (event.message.content || [])
@@ -118,14 +174,13 @@ export default function (pi: ExtensionAPI) {
 
 		if (!containsQuestion(text)) return;
 
-		const question = extractQuestion(text);
-		if (!question) return;
+		// Генеруємо питання + смислові варіанти через модель
+		const generated = await generateQuestion(ctx, text);
+		if (!generated) return;
 
-		// Показуємо popup з питанням
-		const options = guessOptions(question);
 		const result = await ctx.ui.select(
-			"Модель поставила питання. Відповідай:",
-			[...options.map((o) => o.label), "Ввести своє"],
+			generated.question,
+			[...generated.options.map((o) => (o.description ? `${o.label} — ${o.description}` : o.label)), "✏️ Ввести своє"],
 		);
 
 		if (!result) {
@@ -133,8 +188,8 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 
-		if (result === "Ввести своє") {
-			const answer = await ctx.ui.input("Твоя відповідь", question);
+		if (result === "✏️ Ввести своє") {
+			const answer = await ctx.ui.input("Твоя відповідь", generated.question);
 			if (answer) {
 				pi.sendUserMessage(answer, { deliverAs: "followUp" });
 				ctx.ui.notify("Відповідь надіслано", "info");
@@ -142,14 +197,16 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 
-		// Вибрав варіант — надсилаємо як followUp
-		pi.sendUserMessage(result, { deliverAs: "followUp" });
-		ctx.ui.notify(`Відповідь: ${result}`, "info");
+		// Вибрав варіант — знімаємо description (усе після " — ") і надсилаємо як followUp
+		const dashIdx = result.indexOf(" — ");
+		const answer = dashIdx > 0 ? result.slice(0, dashIdx) : result;
+		pi.sendUserMessage(answer, { deliverAs: "followUp" });
+		ctx.ui.notify(`Відповідь: ${answer}`, "info");
 	});
 
 	// 3. INTERCEPTOR: питання від користувача → popup
 	pi.on("input", async (event, ctx) => {
-		if (ctx.mode !== "tui") return { action: "continue" };
+		if (!ctx.hasUI) return { action: "continue" };
 		// Тільки quando користувач сам пише питання (не команда, не image)
 		if (event.source !== "interactive") return { action: "continue" };
 		if (event.text.startsWith("/")) return { action: "continue" };
@@ -165,11 +222,19 @@ export default function (pi: ExtensionAPI) {
 		);
 		if (!convert) return { action: "continue" };
 
-		// Генеруємо варіанти на основі тексту
-		const options = guessOptions(event.text);
-		const answer = await ctx.ui.select("Уточни:", options.map((o) => o.label));
-		if (answer) {
+		// Генеруємо смислові варіанти через модель
+		const generated = await generateQuestion(ctx, event.text);
+		if (!generated) return { action: "continue" };
+		const answer = await ctx.ui.select(
+			generated.question,
+			[...generated.options.map((o) => o.label), "✏️ Ввести своє"],
+		);
+		if (answer && answer !== "✏️ Ввести своє") {
 			return { action: "transform", text: answer };
+		}
+		if (answer === "✏️ Ввести своє") {
+			const custom = await ctx.ui.input("Уточни", generated.question);
+			if (custom) return { action: "transform", text: custom };
 		}
 		return { action: "continue" };
 	});

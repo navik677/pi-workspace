@@ -28,9 +28,20 @@
 1. **Системний промпт** (`before_agent_start`) — жорстка інструкція в кожен
    запит: "питання тільки через popup-інструменти".
 2. **Детектор** (`message_end`) — якщо модель поставила питання текстом і не
-   викликала popup — показує popup з згенерованими варіантами.
+   викликала popup — **генерує через модель саме питання + 2-5 смислових
+   варіантів** (JSON-промпт, фолбек — евристика) і показує popup.
 3. **Інтерцептор** (`input`) — якщо користувач сам пише питання — пропонує
-   перетворити в popup-сценарій.
+   перетворити в popup-сценарій зі смисловими варіантами.
+
+Приклад popup від детектора:
+```
+Which database should I choose?
+> PostgreSQL — Relational data, ACID transactions
+  MySQL — Classic web stack
+  MongoDB — Flexible schema, document storage
+  SQLite — Lightweight, embedded, no server
+  ✏️ Ввести своє
+```
 
 Тест евристики: `node tests/heuristic.test.mjs` (10/10).
 
@@ -63,6 +74,16 @@
 | `/doctor` | Діагностика: конфіг, розширення, моделі, зовнішні інструменти, диск |
 | `/snapshot [msg]` | Бекап поточної сесії у git-репо `~/gits/pi-snapshots` |
 
+### Prompt templates (`prompts/`)
+
+| Команда | Опис |
+|---|---|
+| `/explain <файл>` | Пояснити код простою мовою |
+| `/fixci [помилка]` | Знайти і виправити причину падіння CI/тестів |
+| `/refactor [шлях]` | Відрефакторити без зміни поведінки |
+| `/test [модуль]` | Написати тести |
+| `/commitmsg [detailed\|short]` | Згенерувати commit message |
+
 ## Термінал-обгортки
 
 | Скрипт | Опис |
@@ -85,6 +106,7 @@ cd ~/gits/pi-workspace
 ```
 AGENTS.md                     # глобальні правила поведінки (popup-workflow)
 install.sh                    # підключення до pi
+prompts/                      # prompt templates (/explain /fixci /refactor /test /commitmsg)
 extensions/ask-user/index.ts  # інструменти question / confirm / input
 extensions/my-commands/...    # slash-команди
 extensions/session-stats/...  # статус-лінія: turns, токени, вартість

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0] - 2026-12-21
+
+- `/todo` — повний CRUD з файловим зберіганням (`.pi-todos.json`): add/done/rm/clear/list
+- Popup-enforcer: детектор генерує через модель **саме питання + смислові варіанти**
+  (фолбек — евристика); popup тепер працює і в RPC-режимі
+- Prompt templates: `/explain`, `/fixci`, `/refactor`, `/test`, `/commitmsg`
+- Пакетний маніфест тепер включає `prompts/*.md`
+
 ## [0.3.0] - 2026-12-21
 
 - `/history-search` — пошук по всіх сесіях зі снаппетами
