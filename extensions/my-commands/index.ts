@@ -23,6 +23,9 @@
  *   /bookmark [n]    — закладка на позицію / перегляд закладок
  *   /watch [інтервал] — віджет-монітор системи (CPU/RAM/диск)
  *   /export-md [шлях] — експорт сесії в Markdown
+ *   /history-search <запит> — пошук по всіх сесіях
+ *   /doctor          — діагностика конфігурації pi
+ *   /snapshot [msg]  — бекап поточної сесії у git-репо
  *
  * Встановлено в ~/.pi/agent/extensions/my-commands/ → підхопиться автоматично.
  * Після змін: /reload
@@ -740,6 +743,199 @@ export default function (pi: ExtensionAPI) {
 			try {
 				await fs.writeFile(outPath, lines.join("\n"), "utf8");
 				ctx.ui.notify(`✅ Експортовано: ${outPath} (${lines.filter((l) => l.startsWith("##")).length} повідомлень)`, "info");
+			} catch (err) {
+				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
+			}
+		},
+	});
+
+	// --- /history-search: пошук по всіх сесіях ---
+	pi.registerCommand("history-search", {
+		description: "Пошук по всіх сесіях: /history-search <запит>",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const query = args.trim();
+			if (!query) {
+				ctx.ui.notify("Використання: /history-search <запит>", "warning");
+				return;
+			}
+			const q = query.toLowerCase();
+			const sessionDir = ctx.sessionManager.getSessionDir() || path.join(os.homedir(), ".pi", "agent", "sessions");
+
+			const dirs = await fs.readdir(sessionDir).catch(() => [] as string[]);
+			const files: string[] = [];
+			for (const d of dirs) {
+				const dirPath = path.join(sessionDir, d);
+				const st = await fs.stat(dirPath).catch(() => null);
+				if (!st?.isDirectory()) continue;
+				for (const f of await fs.readdir(dirPath).catch(() => [])) {
+					if (f.endsWith(".jsonl")) files.push(path.join(dirPath, f));
+				}
+			}
+			files.sort((a, b) => b.localeCompare(a));
+
+			interface Hit {
+				file: string;
+				cwd: string;
+				count: number;
+				snippet: string;
+				when: string;
+			}
+			const hits: Hit[] = [];
+
+			for (const file of files.slice(0, 100)) {
+				if (hits.length >= 20) break;
+				try {
+					const raw = await fs.readFile(file, "utf8");
+					let cwd = "?";
+					let count = 0;
+					let snippet = "";
+					for (const line of raw.split("\n")) {
+						if (!line) continue;
+						if (!snippet && line.startsWith('{"type":"session"')) {
+							try {
+								cwd = (JSON.parse(line) as { cwd?: string }).cwd ?? "?";
+							} catch {}
+							continue;
+						}
+						if (!line.includes('{"type":"message"')) continue;
+						if (line.toLowerCase().includes(q)) {
+							count++;
+							if (!snippet) {
+								// Витягнути текст повідомлення навколо збігу
+							try {
+									const e = JSON.parse(line) as any;
+									const parts = e.message?.content;
+									const text = Array.isArray(parts)
+										? parts.map((p: any) => (p?.type === "text" ? p.text : typeof p === "string" ? p : "")).join(" ")
+										: typeof parts === "string"
+											? parts
+											: "";
+									const idx = text.toLowerCase().indexOf(q);
+									if (idx >= 0) {
+										const from = Math.max(0, idx - 40);
+										snippet = (from > 0 ? "…" : "") + text.slice(from, idx + q.length + 60).replace(/\n/g, " ") + "…";
+									}
+								} catch {}
+							}
+						}
+					}
+					if (count > 0) {
+						hits.push({
+							file,
+							cwd,
+							count,
+							snippet: snippet || "(збіг у службовому вмісті)",
+							when: path.basename(file).slice(0, 16).replace("T", " ").replaceAll("-", ":").slice(0, 16),
+						});
+					}
+				} catch {}
+			}
+
+			if (hits.length === 0) {
+				ctx.ui.notify(`Нічого не знайдено по запиту: ${query}`, "info");
+				return;
+			}
+
+			const items = hits.map((h) => `${h.cwd} · ${h.count}× · ${h.snippet.slice(0, 80)}`);
+			const selected = await ctx.ui.select(`Знайдено в ${hits.length} сесіях`, items);
+			if (!selected) return;
+			const hit = hits[items.indexOf(selected)];
+			if (!hit) return;
+			ctx.ui.notify(
+				[
+					`Cwd: ${hit.cwd}`,
+					`Збігів: ${hit.count}`,
+					`Файл: ${hit.file}`,
+					"",
+					`Відкрити: /resume або pi --session ${hit.file}`,
+				].join("\n"),
+				"info",
+			);
+		},
+	});
+
+	// --- /doctor: діагностика ---
+	pi.registerCommand("doctor", {
+		description: "Діагностика конфігурації pi: /doctor",
+		handler: async (_args, ctx: ExtensionCommandContext) => {
+			const checks: string[] = [];
+			const agentDir = path.join(os.homedir(), ".pi", "agent");
+
+			// 1. Конфіг-файли
+			for (const f of ["settings.json", "auth.json", "AGENTS.md", "models.json"]) {
+				const exists = await fileExists(path.join(agentDir, f));
+				checks.push(`${exists ? "✅" : "⚠️"} ${f}${exists ? "" : " (відсутній)"}`);
+			}
+
+			// 2. Розширення
+			const extDir = path.join(agentDir, "extensions");
+			const exts = await fs.readdir(extDir).catch(() => [] as string[]);
+			checks.push(`✅ Розширень: ${exts.length} (${exts.join(", ")})`);
+
+			// 3. Команди (чи всі завантажились)
+			const cmds = pi.getCommands();
+			const mine = cmds.filter((c) => c.source === "extension").length;
+			checks.push(`✅ Завантажено команд: ${cmds.length} (з них extension: ${mine})`);
+
+			// 4. Модель
+			checks.push(ctx.model ? `✅ Модель: ${ctx.model.provider}/${ctx.model.id}` : "⚠️ Модель не вибрано");
+
+			// 5. Сесії
+			const sessionDir = ctx.sessionManager.getSessionDir() || path.join(agentDir, "sessions");
+			const sessionsOk = await fileExists(sessionDir);
+			checks.push(`${sessionsOk ? "✅" : "⚠️"} Session dir: ${sessionDir}`);
+
+			// 6. Зовнішні інструменти
+			for (const tool of ["git", "du", "node"]) {
+				const res = await pi.exec("bash", ["-c", `command -v ${tool}`], { timeout: 5_000 }).catch(() => null);
+				checks.push(`${res && res.code === 0 ? "✅" : "⚠️"} ${tool}: ${res && res.code === 0 ? res.stdout.trim() : "не знайдено"}`);
+			}
+
+			// 7. Диск
+			const df = await pi.exec("df", ["-h", agentDir], { timeout: 5_000 }).catch(() => null);
+			const dfLine = df?.stdout.trim().split("\n")[1];
+			if (dfLine) {
+				const cols = dfLine.split(/\s+/);
+				checks.push(`✅ Диск: ${cols[4]} used з ${cols[1]} (${cols[4]})`);
+			}
+
+			ctx.ui.notify(`🩺/Діагностика pi\n\n${checks.join("\n")}`, "info");
+		},
+	});
+
+	// --- /snapshot: бекап сесії у git ---
+	pi.registerCommand("snapshot", {
+		description: "Бекап поточної сесії у git-репо ~/gits/pi-snapshots: /snapshot [msg]",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const sessionFile = ctx.sessionManager.getSessionFile();
+			if (!sessionFile) {
+				ctx.ui.notify("Поточна сесія не зберігається (ephemeral)", "warning");
+				return;
+			}
+			const repoDir = path.join(os.homedir(), "gits", "pi-snapshots");
+			try {
+				// Ініціалізація репо, якщо немає
+				const isRepo = await pi.exec("git", ["rev-parse", "--git-dir"], { cwd: repoDir }).catch(() => null);
+				if (!isRepo || isRepo.code !== 0) {
+					await fs.mkdir(repoDir, { recursive: true });
+					const init = await pi.exec("git", ["init", "-q"], { cwd: repoDir });
+					if (init.code !== 0) throw new Error("git init failed");
+					// .gitignore не потрібен; додамо README
+					await fs.writeFile(path.join(repoDir, "README.md"), "# Pi session snapshots\n\nAuto-backups via /snapshot.\n", "utf8").catch(() => {});
+				}
+
+				// Копіюємо файл сесії
+				const name = path.basename(sessionFile);
+				await fs.copyFile(sessionFile, path.join(repoDir, name));
+
+				// Коміт
+				const msg = args.trim() || `snapshot ${name}`;
+				const add = await pi.exec("git", ["add", "-A"], { cwd: repoDir });
+				if (add.code !== 0) throw new Error("git add failed");
+				const commit = await pi.exec("git", ["-c", "user.name=pi-snapshot", "-c", "user.email=pi@localhost", "commit", "-q", "-m", msg], { cwd: repoDir });
+				if (commit.code !== 0) throw new Error(commit.stderr || "нічого комити (без змін?)");
+
+				ctx.ui.notify(`✅ Сесію збережено: ${repoDir}/${name}\nКоміт: ${msg}`, "info");
 			} catch (err) {
 				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
 			}
