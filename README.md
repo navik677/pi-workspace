@@ -43,7 +43,8 @@ Which database should I choose?
   ✏️ Ввести своє
 ```
 
-Тест евристики: `node tests/heuristic.test.mjs` (10/10).
+Тести: `node tests/heuristic.test.mjs` (10/10) та `./tests/load.sh` (завантаження всіх
+розширень ізольовано + JSON-валідність + евристика).
 
 ## Slash-команди (розширення `my-commands`)
 
@@ -77,6 +78,16 @@ Which database should I choose?
 | `/remember <текст>` | Постійна пам'ять між сесіями (інжектиться в системний промпт) |
 | `/memories` / `/forget <№>` | Список / видалення фактів пам'яті |
 | `/preset [save\|apply\|del]` | Швидкі комбінації модель+thinking (зберігаються у `~/.pi/agent/presets.json`) |
+| `/report [днів]` | Звіт по сесіях: кількість, повідомлення, активні дні, розбивка по проєктах |
+
+### Шорткати
+
+| Клавіша | Дія |
+|---|---|
+| `alt+1` | /status |
+| `alt+2` | /context |
+| `alt+3` | /git |
+| `alt+4` | /todos |
 
 ### Теми (`themes/`)
 
@@ -123,7 +134,7 @@ extensions/session-stats/...  # статус-лінія: turns, токени, в
 extensions/popup-enforcer/... # гарантія popup: системний промпт + детектор + інтерцептор
 extensions/memory/...     # постійна пам'ять між сесіями (/remember, /memories, /forget)
 bin/pi-sessions, bin/piq      # обгортки
-tests/                        # юніт-тести евристики
+tests/                        # heuristic.test.mjs (евристика) + load.sh (CI: завантаження розширень)
 ```
 
 ## Додавання команди/інструмента

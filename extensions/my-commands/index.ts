@@ -28,6 +28,9 @@
  *   /snapshot [msg]  — бекап поточної сесії у git-репо
  *   /context         — візуальний бар використання контексту
  *   /preset [save|apply|del|list] — швидкі комбінації модель+thinking
+ *   /report          — звіт по всіх сесіях (кількість, повідомлення, активність)
+ *
+ * Шорткати: alt+1 → /status, alt+2 → /context, alt+3 → /git, alt+4 → /todos
  *
  * Встановлено в ~/.pi/agent/extensions/my-commands/ → підхопиться автоматично.
  * Після змін: /reload
@@ -1108,6 +1111,91 @@ export default function (pi: ExtensionAPI) {
 			ctx.ui.notify("Використання: /preset [save <ім'я> | apply <ім'я> | del <ім'я>]", "warning");
 		},
 	});
+
+	// --- /report: звіт по сесіях ---
+	pi.registerCommand("report", {
+		description: "Звіт по всіх сесіях: /report [днів] (default: 7)",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const days = Math.min(Math.max(parseInt(args.trim()) || 7, 1), 90);
+			const cutoff = Date.now() - days * 86_400_000;
+			const sessionDir = ctx.sessionManager.getSessionDir() || path.join(os.homedir(), ".pi", "agent", "sessions");
+
+			const dirs = await fs.readdir(sessionDir).catch(() => [] as string[]);
+			const files: string[] = [];
+			for (const d of dirs) {
+				const dirPath = path.join(sessionDir, d);
+				const st = await fs.stat(dirPath).catch(() => null);
+				if (!st?.isDirectory()) continue;
+				for (const f of await fs.readdir(dirPath).catch(() => [])) {
+					if (f.endsWith(".jsonl")) files.push(path.join(dirPath, f));
+				}
+			}
+
+			let totalSessions = 0;
+			let totalMessages = 0;
+			let activeDays = 0;
+			const daySet = new Set<string>();
+			const byCwd = new Map<string, { sessions: number; messages: number }>();
+
+			for (const file of files) {
+				try {
+					const st = await fs.stat(file);
+					if (st.mtimeMs < cutoff) continue;
+					const raw = await fs.readFile(file, "utf8");
+					const header = JSON.parse(raw.split("\n")[0]) as { cwd?: string };
+					const messages = raw.split("\n").filter((l) => l.startsWith('{"type":"message"')).length;
+					totalSessions++;
+					totalMessages += messages;
+					daySet.add(new Date(st.mtimeMs).toISOString().slice(0, 10));
+					const cwd = header.cwd ?? "?";
+					const agg = byCwd.get(cwd) ?? { sessions: 0, messages: 0 };
+					agg.sessions++;
+					agg.messages += messages;
+					byCwd.set(cwd, agg);
+				} catch {}
+			}
+
+			if (totalSessions === 0) {
+				ctx.ui.notify(`Немає сесій за останні ${days} дн.`, "info");
+				return;
+			}
+
+			const lines = [
+				`📊 Звіт за ${days} дн.:`,
+				`   Сесій: ${totalSessions}`,
+				`   Повідомлень: ${totalMessages}`,
+				`   Активних днів: ${daySet.size}`,
+				`   Середньо повідомлень/сесію: ${Math.round(totalMessages / totalSessions)}`,
+				"",
+				"   За проєктами:",
+			];
+			for (const [cwd, agg] of [...byCwd.entries()].sort((a, b) => b[1].messages - a[1].messages).slice(0, 8)) {
+				lines.push(`   • ${cwd}: ${agg.sessions} сесій, ${agg.messages} повід.`);
+			}
+			ctx.ui.notify(lines.join("\n"), "info");
+		},
+	});
+
+	// --- Шорткати: alt+1..4 ---
+	const shortcuts: Array<[string, string]> = [
+		["alt+1", "/status"],
+		["alt+2", "/context"],
+		["alt+3", "/git"],
+		["alt+4", "/todos"],
+	];
+	for (const [key, cmd] of shortcuts) {
+		try {
+			pi.registerShortcut(key as any, {
+				description: `Виконати ${cmd}`,
+				handler: async () => {
+					// sendUserMessage з expandPromptTemplates диспатчить slash-команди
+					pi.sendUserMessage(cmd, { expandPromptTemplates: true });
+				},
+			});
+		} catch {
+			// Якщо клавію зайнято — просто пропускаємо
+		}
+	}
 
 	// --- /context: візуальне використання контексту ---
 	pi.registerCommand("context", {
