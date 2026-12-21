@@ -7,8 +7,23 @@
 
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import fs from "node:fs/promises";
+import path from "node:path";
 
 const fmt = (n: number) => (n < 1000 ? `${n}` : `${(n / 1000).toFixed(1)}k`);
+
+// Лічильник задач з .pi-todos.json (команда /todo)
+async function todoCount(cwd: string): Promise<string> {
+	try {
+		const raw = await fs.readFile(path.join(cwd, ".pi-todos.json"), "utf8");
+		const todos = JSON.parse(raw) as Array<{ done: boolean }>;
+		const open = todos.filter((t) => !t.done).length;
+		if (open === 0) return "";
+		return ` 📋${open}`;
+	} catch {
+		return "";
+	}
+}
 
 export default function (pi: ExtensionAPI) {
 	let turns = 0;
@@ -18,12 +33,12 @@ export default function (pi: ExtensionAPI) {
 		update(ctx);
 	});
 
-	pi.on("turn_end", async (_event, ctx) => {
-		turns++;
-		update(ctx);
-	});
+		pi.on("turn_end", async (_event, ctx) => {
+			turns++;
+			update(ctx);
+		});
 
-	function update(ctx: any) {
+	async function update(ctx: any) {
 		let input = 0;
 		let output = 0;
 		let cost = 0;
@@ -37,7 +52,8 @@ export default function (pi: ExtensionAPI) {
 		}
 		const theme = ctx.ui.theme;
 		const dot = theme.fg("accent", "●");
-		const stats = theme.fg("dim", ` ${turns}t ↑${fmt(input)} ↓${fmt(output)} $${cost.toFixed(3)}`);
+		const todos = await todoCount(ctx.cwd);
+		const stats = theme.fg("dim", ` ${turns}t ↑${fmt(input)} ↓${fmt(output)} $${cost.toFixed(3)}${todos}`);
 		ctx.ui.setStatus("session-stats", dot + stats);
 	}
 }

@@ -29,6 +29,7 @@
  *   /context         — візуальний бар використання контексту
  *   /preset [save|apply|del|list] — швидкі комбінації модель+thinking
  *   /report          — звіт по всіх сесіях (кількість, повідомлення, активність)
+ *   /worktree [гілка] — створити git worktree для паралельної роботи
  *
  * Шорткати: alt+1 → /status, alt+2 → /context, alt+3 → /git, alt+4 → /todos
  *
@@ -1173,6 +1174,49 @@ export default function (pi: ExtensionAPI) {
 				lines.push(`   • ${cwd}: ${agg.sessions} сесій, ${agg.messages} повід.`);
 			}
 			ctx.ui.notify(lines.join("\n"), "info");
+		},
+	});
+
+	// --- /worktree: паралельна робота через git worktree ---
+	pi.registerCommand("worktree", {
+		description: "Git worktree: /worktree [нова-гілка] — ізольована копія репо для паралельної роботи",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const branch = args.trim();
+			try {
+				// Перевірка: чи ми в git-репо
+				const inRepo = await pi.exec("git", ["rev-parse", "--git-dir"], { cwd: ctx.cwd });
+				if (inRepo.code !== 0) {
+					ctx.ui.notify("Поточна папка не є git-репозиторієм", "warning");
+					return;
+				}
+
+				const repoRoot = (await pi.exec("git", ["rev-parse", "--show-toplevel"], { cwd: ctx.cwd })).stdout.trim();
+				const wtName = branch || `wt-${Date.now()}`;
+				const wtPath = path.join(path.dirname(repoRoot), `${path.basename(repoRoot)}-${wtName}`);
+
+				// Створити worktree (нову гілку або існуючу)
+				const exists = await pi.exec("git", ["show-ref", "--verify", "--quiet", `refs/heads/${wtName}`], { cwd: repoRoot });
+				const cmd = exists.code === 0
+					? ["worktree", "add", wtPath, wtName]
+					: ["worktree", "add", "-b", wtName, wtPath];
+				const res = await pi.exec("git", cmd, { cwd: repoRoot, timeout: 30_000 });
+				if (res.code !== 0) throw new Error(res.stderr || "git worktree add failed");
+
+				ctx.ui.notify(
+					[
+						`✅ Worktree створено: ${wtPath}`,
+						`Гілка: ${wtName}`,
+						"",
+						`Перейти: cd ${wtPath}`,
+						`Або відкрити pi там: (cd ${wtPath} && pi)`,
+						"",
+						`Видалити: git worktree remove ${wtPath}`,
+					].join("\n"),
+					"info",
+				);
+			} catch (err) {
+				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
+			}
 		},
 	});
 
