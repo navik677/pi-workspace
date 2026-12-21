@@ -26,6 +26,8 @@
  *   /history-search <запит> — пошук по всіх сесіях
  *   /doctor          — діагностика конфігурації pi
  *   /snapshot [msg]  — бекап поточної сесії у git-репо
+ *   /context         — візуальний бар використання контексту
+ *   /preset [save|apply|del|list] — швидкі комбінації модель+thinking
  *
  * Встановлено в ~/.pi/agent/extensions/my-commands/ → підхопиться автоматично.
  * Після змін: /reload
@@ -1009,6 +1011,101 @@ export default function (pi: ExtensionAPI) {
 			} catch (err) {
 				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
 			}
+		},
+	});
+
+	// --- /preset: швидкі комбінації модель+thinking ---
+	const presetsFile = () => path.join(os.homedir(), ".pi", "agent", "presets.json");
+
+	const loadPresets = async (): Promise<Record<string, { provider: string; model: string; thinking?: string }>> => {
+		try {
+			return JSON.parse(await fs.readFile(presetsFile(), "utf8"));
+		} catch {
+			return {};
+		}
+	};
+
+	pi.registerCommand("preset", {
+		description: "Пресети модель+thinking: /preset [save <ім'я> | apply <ім'я> | del <ім'я>] (без аргументів — список)",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const arg = args.trim();
+			const presets = await loadPresets();
+
+			// Список
+			if (!arg || arg === "list" || arg === "ls") {
+				const names = Object.keys(presets);
+				if (names.length === 0) {
+					ctx.ui.notify("Пресетів немає. Збережи поточну комбінацію: /preset save <ім'я>", "info");
+					return;
+				}
+				const lines = names.map((n) => {
+					const p = presets[n];
+					return `${n}: ${p.provider}/${p.model}${p.thinking ? ` (${p.thinking})` : ""}`;
+				});
+				ctx.ui.notify(`Пресети:\n\n${lines.join("\n")}`, "info");
+				return;
+			}
+
+			const parts = arg.split(/\s+/);
+			const action = parts[0].toLowerCase();
+			const name = parts.slice(1).join(" ");
+
+			// Save
+			if (action === "save") {
+				if (!name) {
+					ctx.ui.notify("Використання: /preset save <ім'я>", "warning");
+					return;
+				}
+				if (!ctx.model) {
+					ctx.ui.notify("Модель не вибрано", "warning");
+					return;
+				}
+				presets[name] = {
+					provider: ctx.model.provider,
+					model: ctx.model.id,
+					thinking: ctx.thinkingLevel,
+				};
+				await fs.mkdir(path.dirname(presetsFile()), { recursive: true });
+				await fs.writeFile(presetsFile(), JSON.stringify(presets, null, 2), "utf8");
+				ctx.ui.notify(`💾 Пресет '${name}' збережено: ${ctx.model.provider}/${ctx.model.id} (${ctx.thinkingLevel ?? "-"})`, "info");
+				return;
+			}
+
+			// Apply
+			if (action === "apply" || action === "use") {
+				const preset = presets[name];
+				if (!preset) {
+					ctx.ui.notify(`Пресету '${name}' немає`, "warning");
+					return;
+				}
+				const model = ctx.modelRegistry.find(preset.provider, preset.model);
+				if (!model) {
+					ctx.ui.notify(`Модель ${preset.provider}/${preset.model} не знайдена`, "error");
+					return;
+				}
+				const ok = await pi.setModel(model);
+				if (!ok) {
+					ctx.ui.notify(`Не вдалося перемкнути на ${preset.provider}/${preset.model}`, "error");
+					return;
+				}
+				if (preset.thinking) pi.setThinkingLevel(preset.thinking as any);
+				ctx.ui.notify(`✅ Пресет '${name}': ${preset.provider}/${preset.model} (${preset.thinking ?? "-"})`, "info");
+				return;
+			}
+
+			// Delete
+			if (action === "del" || action === "rm") {
+				if (!presets[name]) {
+					ctx.ui.notify(`Пресету '${name}' немає`, "warning");
+					return;
+				}
+				delete presets[name];
+				await fs.writeFile(presetsFile(), JSON.stringify(presets, null, 2), "utf8");
+				ctx.ui.notify(`🗑️ Пресет '${name}' видалено`, "info");
+				return;
+			}
+
+			ctx.ui.notify("Використання: /preset [save <ім'я> | apply <ім'я> | del <ім'я>]", "warning");
 		},
 	});
 

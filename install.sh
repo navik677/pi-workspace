@@ -27,12 +27,14 @@ link "$REPO/extensions/popup-enforcer" "$AGENT_DIR/extensions/popup-enforcer"
 link "$REPO/extensions/memory" "$AGENT_DIR/extensions/memory"
 link "$REPO/AGENTS.md" "$AGENT_DIR/AGENTS.md"
 
-# Prompt templates: каталог prompts/ → ~/.pi/agent/prompts/
-# (link() не створює каталоги; робимо окремо, бо в agent-dir може бути свій prompts/)
-if [ ! -e "$AGENT_DIR/prompts" ]; then
-  ln -s "$REPO/prompts" "$AGENT_DIR/prompts"
-  echo "OK: $AGENT_DIR/prompts -> $REPO/prompts"
-fi
+# Prompt templates та теми: каталоги → agent-dir (окремо, бо link() не створює родителей,
+# а в agent-dir уже можуть бути свої prompts/ чи themes/)
+for d in prompts themes; do
+  if [ ! -e "$AGENT_DIR/$d" ]; then
+    ln -s "$REPO/$d" "$AGENT_DIR/$d"
+    echo "OK: $AGENT_DIR/$d -> $REPO/$d"
+  fi
+done
 
 link "$REPO/bin/pi-sessions" "$BIN_DIR/pi-sessions"
 link "$REPO/bin/piq" "$BIN_DIR/piq"

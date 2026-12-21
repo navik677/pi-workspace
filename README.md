@@ -76,6 +76,12 @@ Which database should I choose?
 | `/context` | Візуальний бар використання контексту (✅/⚠️/❗ + порада /compact) |
 | `/remember <текст>` | Постійна пам'ять між сесіями (інжектиться в системний промпт) |
 | `/memories` / `/forget <№>` | Список / видалення фактів пам'яті |
+| `/preset [save\|apply\|del]` | Швидкі комбінації модель+thinking (зберігаються у `~/.pi/agent/presets.json`) |
+
+### Теми (`themes/`)
+
+- **`ember`** — тепла палітра (базується на dark, amber/teal акценти).
+  Активуй: `/settings` → theme → `ember`.
 
 ### Prompt templates (`prompts/`)
 
@@ -110,10 +116,12 @@ cd ~/gits/pi-workspace
 AGENTS.md                     # глобальні правила поведінки (popup-workflow)
 install.sh                    # підключення до pi
 prompts/                      # prompt templates (/explain /fixci /refactor /test /commitmsg)
+threads/                      # тери TUI (ember)
 extensions/ask-user/index.ts  # інструменти question / confirm / input
 extensions/my-commands/...    # slash-команди
 extensions/session-stats/...  # статус-лінія: turns, токени, вартість
 extensions/popup-enforcer/... # гарантія popup: системний промпт + детектор + інтерцептор
+extensions/memory/...     # постійна пам'ять між сесіями (/remember, /memories, /forget)
 bin/pi-sessions, bin/piq      # обгортки
 tests/                        # юніт-тести евристики
 ```

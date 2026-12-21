@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0] - 2026-12-21
+
+- `/preset` — швидкі комбінації модель+thinking (save/apply/del/list)
+- Тема `ember` — тепла паліatra для TUI (`themes/ember.json`)
+- install.sh підключає themes/ разом з prompts/
+
 ## [0.5.0] - 2026-12-21
 
 - `/context` — візуальний бар використання контексту з порогами 60%/85%
