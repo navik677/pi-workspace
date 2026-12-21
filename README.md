@@ -116,7 +116,7 @@ cd ~/gits/pi-workspace
 AGENTS.md                     # глобальні правила поведінки (popup-workflow)
 install.sh                    # підключення до pi
 prompts/                      # prompt templates (/explain /fixci /refactor /test /commitmsg)
-threads/                      # тери TUI (ember)
+themes/                      # тери TUI (ember)
 extensions/ask-user/index.ts  # інструменти question / confirm / input
 extensions/my-commands/...    # slash-команди
 extensions/session-stats/...  # статус-лінія: turns, токени, вартість
