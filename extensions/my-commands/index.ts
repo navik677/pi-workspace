@@ -1002,9 +1002,11 @@ export default function (pi: ExtensionAPI) {
 					await fs.writeFile(path.join(repoDir, "README.md"), "# Pi session snapshots\n\nAuto-backups via /snapshot.\n", "utf8").catch(() => {});
 				}
 
-				// Копіюємо файл сесії
+				// Архівуємо сесію у .tar.gz (вирішення користувача 2026-12-21)
 				const name = path.basename(sessionFile);
-				await fs.copyFile(sessionFile, path.join(repoDir, name));
+				const archiveName = `${name}.tar.gz`;
+				const tar = await pi.exec("tar", ["-czf", path.join(repoDir, archiveName), "-C", path.dirname(sessionFile), name], { timeout: 60_000 });
+				if (tar.code !== 0) throw new Error(tar.stderr || "tar failed");
 
 				// Коміт
 				const msg = args.trim() || `snapshot ${name}`;
@@ -1013,7 +1015,9 @@ export default function (pi: ExtensionAPI) {
 				const commit = await pi.exec("git", ["-c", "user.name=pi-snapshot", "-c", "user.email=pi@localhost", "commit", "-q", "-m", msg], { cwd: repoDir });
 				if (commit.code !== 0) throw new Error(commit.stderr || "нічого комити (без змін?)");
 
-				ctx.ui.notify(`✅ Сесію збережено: ${repoDir}/${name}\nКоміт: ${msg}`, "info");
+				const size = (await fs.stat(path.join(repoDir, archiveName))).size;
+				const kb = (size / 1024).toFixed(1);
+				ctx.ui.notify(`✅ Сесію заархівовано: ${repoDir}/${archiveName} (${kb} KB)\nКоміт: ${msg}`, "info");
 			} catch (err) {
 				ctx.ui.notify(`❌ ${err instanceof Error ? err.message : String(err)}`, "error");
 			}
