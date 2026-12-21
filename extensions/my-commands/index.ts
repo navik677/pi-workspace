@@ -110,10 +110,13 @@ function fmtAgo(ms: number): string {
 }
 
 async function listSessions(sessionDir: string, limit: number): Promise<SessionInfo[]> {
-	const dirs = await fs.readdir(sessionDir).catch(() => [] as string[]);
+	// getSessionDir() повертає каталог ПОТОЧНОГО cwd (напр. .../sessions/--home-ona--),
+	// тож скануємо БАТЬКІВСЬКИЙ каталог — усі проєкти, включая поточний
+	const parentDir = path.dirname(sessionDir);
+	const dirs = await fs.readdir(parentDir).catch(() => [] as string[]);
 	const files: string[] = [];
 	for (const d of dirs) {
-		const dirPath = path.join(sessionDir, d);
+		const dirPath = path.join(parentDir, d);
 		const st = await fs.stat(dirPath).catch(() => null);
 		if (!st?.isDirectory()) continue;
 		for (const f of await fs.readdir(dirPath).catch(() => [])) {
