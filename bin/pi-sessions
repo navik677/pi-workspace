@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# pi-sessions — список останніх pi-сесій без запуску TUI
+# Використання: pi-sessions [кількість]
+set -euo pipefail
+
+N="${1:-15}"
+SESSION_DIR="${PI_CODING_AGENT_SESSION_DIR:-$HOME/.pi/agent/sessions}"
+
+python3 - "$SESSION_DIR" "$N" <<'EOF'
+import json, os, sys
+from datetime import datetime
+
+session_dir, n = sys.argv[1], int(sys.argv[2])
+rows = []
+for d in os.listdir(session_dir):
+    dp = os.path.join(session_dir, d)
+    if not os.path.isdir(dp):
+        continue
+    for f in os.listdir(dp):
+        if not f.endswith(".jsonl"):
+            continue
+        p = os.path.join(dp, f)
+        try:
+            with open(p) as fh:
+                header = json.loads(fh.readline())
+                msgs = 1 + sum(1 for line in fh if line.startswith('{"type":"message"'))
+            st = os.stat(p)
+            rows.append((st.st_mtime, header.get("cwd", "?"), header.get("id", f)[:-6], msgs))
+        except Exception:
+            pass
+
+rows.sort(reverse=True)
+print(f"{'Коли':<16} {'Повід.':<7} {'Cwd':<40} ID")
+for mtime, cwd, sid, msgs in rows[:n]:
+    ago = datetime.fromtimestamp(mtime).strftime("%m-%d %H:%M")
+    print(f"{ago:<16} {msgs:<7} {cwd:<40} {sid}")
+EOF

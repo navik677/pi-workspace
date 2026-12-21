@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# piq — швидкий запит до pi без TUI (з усіма розширеннями та командами)
+# Використання: piq "питання" [--model provider/id]
+set -euo pipefail
+if [ $# -eq 0 ]; then
+  echo "Використання: piq \"питання\" [--model ...]" >&2
+  exit 1
+fi
+exec pi --print --no-session -nt "$@"

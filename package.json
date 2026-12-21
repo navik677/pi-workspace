@@ -1,0 +1,9 @@
+{
+  "name": "pi-commands",
+  "version": "0.2.0",
+  "description": "Custom slash commands and CLI wrappers for the pi coding agent",
+  "type": "module",
+  "pi": {
+    "extensions": ["./extensions/my-commands/index.ts"]
+  }
+}
