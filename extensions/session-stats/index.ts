@@ -25,11 +25,28 @@ async function todoCount(cwd: string): Promise<string> {
 	}
 }
 
+// Відсоток зайнятого диска для cwd (df -P)
+async function diskPct(cwd: string): Promise<number> {
+	try {
+		const res = await pi.exec("df", ["-P", cwd]);
+		if (res.code !== 0) return 0;
+		const line = res.stdout.trim().split("\n")[1] ?? "";
+		const pct = parseInt(line.split(/\s+/)[4]?.replace("%", "") ?? "");
+		return Number.isFinite(pct) ? pct : 0;
+	} catch {
+		return 0;
+	}
+}
+
+const DISK_WARN_THRESHOLD = 90;
+
 export default function (pi: ExtensionAPI) {
 	let turns = 0;
+	let diskWarned = false;
 
 	pi.on("session_start", async (_event, ctx) => {
 		turns = 0;
+		diskWarned = false;
 		update(ctx);
 	});
 
@@ -55,7 +72,13 @@ export default function (pi: ExtensionAPI) {
 		const theme = ctx.ui.theme;
 		const dot = theme.fg("accent", "●");
 		const todos = await todoCount(ctx.cwd);
-		const stats = theme.fg("dim", ` ${turns}t ↑${fmt(input)} ↓${fmt(output)} $${cost.toFixed(3)}${todos}`);
+		const pct = await diskPct(ctx.cwd);
+		const disk = pct >= DISK_WARN_THRESHOLD ? theme.fg("error", ` ⚠️${pct}%`) : "";
+		const stats = theme.fg("dim", ` ${turns}t ↑${fmt(input)} ↓${fmt(output)} $${cost.toFixed(3)}${todos}${disk}`);
 		ctx.ui.setStatus("session-stats", dot + stats);
+		if (pct >= DISK_WARN_THRESHOLD && !diskWarned) {
+			diskWarned = true;
+			ctx.ui.notify(`⚠️ Диск зайнятий на ${pct}% — переглянь /disk і /clean`, "warning");
+		}
 	}
 }

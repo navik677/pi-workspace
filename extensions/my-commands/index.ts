@@ -40,6 +40,7 @@
  */
 
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { Text } from "@earendil-works/pi-tui";
@@ -196,6 +197,121 @@ export default function (pi: ExtensionAPI) {
 			ctx.ui.notify(detail, "info");
 		},
 	});
+
+	// --- /find: пошук по історії сесій ---
+	function extractText(content: unknown): string {
+		if (typeof content === "string") return content;
+		if (!Array.isArray(content)) return "";
+		return content
+			.map((p: any) => (typeof p === "string" ? p : p?.type === "text" ? p.text : ""))
+			.filter(Boolean)
+			.join("\n");
+	}
+
+	pi.registerCommand("find", {
+		description: "Пошук по історії всіх сесій: /find <текст>",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const q = args.trim().toLowerCase();
+			if (!q) {
+				ctx.ui.notify("Використання: /find <текст>", "warning");
+				return;
+			}
+			const sessionDir = ctx.sessionManager.getSessionDir();
+			const parent = path.dirname(sessionDir);
+			const dirs = await fs.readdir(parent).catch(() => [] as string[]);
+			const files: string[] = [];
+			for (const d of dirs) {
+				const dirPath = path.join(parent, d);
+				const st = await fs.stat(dirPath).catch(() => null);
+				if (!st?.isDirectory()) continue;
+				for (const f of await fs.readdir(dirPath).catch(() => [])) {
+					if (f.endsWith(".jsonl")) files.push(path.join(dirPath, f));
+				}
+			}
+			interface Hit { label: string; snippet: string }
+			const hits: Hit[] = [];
+			for (const file of files) {
+				const raw = await fs.readFile(file, "utf8").catch(() => "");
+				for (const line of raw.split("\n")) {
+					if (!line.startsWith('{"type":"message"')) continue;
+					let e: any;
+					try { e = JSON.parse(line); } catch { continue; }
+					const role = e.message?.role as string | undefined;
+					if (role !== "user" && role !== "assistant") continue;
+					const text = extractText(e.message?.content);
+					const idx = text.toLowerCase().indexOf(q);
+					if (idx === -1) continue;
+					const start = Math.max(0, idx - 80);
+					const snippet = (start > 0 ? "…" : "") + text.slice(start, idx + q.length + 120).replace(/\s+/g, " ") + "…";
+					const time = (e.timestamp ?? "").slice(0, 16).replace("T", " ");
+					hits.push({ label: `${time} ${role === "user" ? "👤" : "🤖"} ${path.basename(file, ".jsonl").slice(0, 15)} · ${snippet.slice(0, 100)}`, snippet: `[${time} ${role}] ${snippet}` });
+					if (hits.length >= 200) break;
+				}
+				if (hits.length >= 200) break;
+			}
+			if (hits.length === 0) {
+				ctx.ui.notify(`Нічого не знайдено по «${args.trim()}»`, "info");
+				return;
+			}
+			const selected = await ctx.ui.select(`Знайдено ${hits.length} збігів`, hits.slice(0, 50).map((h) => h.label));
+			if (!selected) return;
+			const hit = hits.find((h) => h.label === selected);
+			if (hit) ctx.ui.notify(hit.snippet, "info");
+		},
+	});
+
+	// --- /alias: власні постійні aliases ---
+	const ALIAS_FILE = path.join(os.homedir(), ".pi", "agent", "pi-aliases.json");
+	const loadAliases = (): Record<string, string> => {
+		try {
+			return JSON.parse(fsSync.readFileSync(ALIAS_FILE, "utf8")) as Record<string, string>;
+		} catch {
+			return {};
+		}
+	};
+
+	pi.registerCommand("alias", {
+		description: "Власні команди-аліаси: /alias ім'я=команда · /alias -d ім'я · без аргументів — список",
+		handler: async (args, ctx: ExtensionCommandContext) => {
+			const a = args.trim();
+			const aliases = loadAliases();
+			if (!a) {
+				const entries = Object.entries(aliases);
+				ctx.ui.notify(entries.length ? entries.map(([n, t]) => `/${n} → ${t}`).join("\n") : "Аліасів немає. Приклад: /alias f=find", "info");
+				return;
+			}
+			if (a.startsWith("-d ")) {
+				const name = a.slice(3).trim();
+				delete aliases[name];
+				await fs.writeFile(ALIAS_FILE, JSON.stringify(aliases, null, 2), "utf8");
+				ctx.ui.notify(`Аліас /${name} видалено (/actions після /reload)`, "info");
+				return;
+			}
+			const m = a.match(/^([a-zA-Z0-9_-]+)=(.+)$/);
+			if (!m) {
+				ctx.ui.notify("Формат: /alias ім'я=команда [аргументи], напр. /alias f=find", "warning");
+				return;
+			}
+			aliases[m[1]] = m[2].trim();
+			await fs.writeFile(ALIAS_FILE, JSON.stringify(aliases, null, 2), "utf8");
+			ctx.ui.notify(`✅ /${m[1]} → ${m[2].trim()}\nПрацюватиме після /reload (або перезапуску pi)`, "info");
+		},
+	});
+
+	// Авто-реєстрація аліасів на старте
+	for (const [name, target] of Object.entries(loadAliases())) {
+		try {
+			pi.registerCommand(name, {
+				description: `аліас → ${target}`,
+				handler: async (a: string) => {
+					const cmd = target.startsWith("/") ? target : `/${target}`;
+					pi.sendUserMessage(`${cmd} ${a}`.trim(), { expandPromptTemplates: true });
+				},
+			});
+		} catch {
+			// конфлікт імен — пропускаємо мовчки
+		}
+	}
 
 	// --- /status: поточний стан ---
 	pi.registerCommand("status", {

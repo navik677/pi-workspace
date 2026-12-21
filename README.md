@@ -76,12 +76,12 @@ popup з **самим питанням і смисловими варіанта�
 | Група | Команди |
 |---|---|
 | **Питання/діалог** | `/btw` `/summary` `/replay` |
-| **Сесії** | `/sessions` `/history-search` `/report` `/snapshot` `/export-md` `/bookmark` |
+| **Сесії** | `/sessions` `/find` `/history-search` `/report` `/snapshot` `/export-md` `/bookmark` |
 | **Стан** | `/status` `/context` `/git` `/doctor` `/watch` |
 | **Git-флоу** | `/commit` `/ship` `/pr` `/branches` `/worktree` `/review` |
 | **Задачі/нотатки** | `/todo` `/todos` `/note` `/remember` `/memories` `/forget` |
 | **Моделі** | `/mymodel` `/preset` |
-| **Утиліти** | `/disk` `/deps` `/translate` `/format` `/clean` `/pcopy` |
+| **Утиліти** | `/disk` `/deps` `/translate` `/format` `/clean` `/pcopy` `/alias` |
 
 Деталі по кожній: [GUIDE.md](GUIDE.md).
 

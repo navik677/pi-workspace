@@ -1,6 +1,6 @@
 {
   "name": "pi-workspace",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Pi workspace: popup question tools, 25 slash commands, widgets, CLI wrappers",
   "keywords": ["pi-package"],
   "type": "module",
