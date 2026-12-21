@@ -24,6 +24,7 @@ link "$REPO/extensions/my-commands" "$AGENT_DIR/extensions/my-commands"
 link "$REPO/extensions/ask-user" "$AGENT_DIR/extensions/ask-user"
 link "$REPO/extensions/session-stats" "$AGENT_DIR/extensions/session-stats"
 link "$REPO/extensions/popup-enforcer" "$AGENT_DIR/extensions/popup-enforcer"
+link "$REPO/extensions/memory" "$AGENT_DIR/extensions/memory"
 link "$REPO/AGENTS.md" "$AGENT_DIR/AGENTS.md"
 
 # Prompt templates: каталог prompts/ → ~/.pi/agent/prompts/

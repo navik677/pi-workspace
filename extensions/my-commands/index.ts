@@ -1011,6 +1011,27 @@ export default function (pi: ExtensionAPI) {
 			}
 		},
 	});
+
+	// --- /context: візуальне використання контексту ---
+	pi.registerCommand("context", {
+		description: "Показати використання контексту у вигляді бару: /context",
+		handler: async (_args, ctx: ExtensionCommandContext) => {
+			const usage = ctx.getContextUsage();
+			if (!usage || usage.tokens === null) {
+				ctx.ui.notify("Контекст ще не відомий (зробіть перший запит?)", "info");
+				return;
+			}
+			const pct = Math.round(usage.percent ?? (usage.tokens / usage.contextWindow) * 100);
+			const filled = Math.round((pct / 100) * 20);
+			const bar = "█".repeat(filled) + "░".repeat(20 - filled);
+			const color = pct > 85 ? "❗" : pct > 60 ? "⚠️" : "✅";
+			const fmt = (n: number) => (n < 1000 ? `${n}` : `${(n / 1000).toFixed(1)}k`);
+			ctx.ui.notify(
+				`${color} Контекст: ${bar} ${pct}%\n${fmt(usage.tokens)} / ${fmt(usage.contextWindow)} токенів${pct > 85 ? "\n\n⚠️ Наближається до ліміту — розглянь /compact" : ""}`,
+				"info",
+			);
+		},
+	});
 }
 
 // --- хелпери ---
