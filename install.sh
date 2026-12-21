@@ -23,6 +23,7 @@ link() { # link <src> <dst>
 link "$REPO/extensions/my-commands" "$AGENT_DIR/extensions/my-commands"
 link "$REPO/extensions/ask-user" "$AGENT_DIR/extensions/ask-user"
 link "$REPO/extensions/session-stats" "$AGENT_DIR/extensions/session-stats"
+link "$REPO/extensions/popup-enforcer" "$AGENT_DIR/extensions/popup-enforcer"
 link "$REPO/AGENTS.md" "$AGENT_DIR/AGENTS.md"
 link "$REPO/bin/pi-sessions" "$BIN_DIR/pi-sessions"
 link "$REPO/bin/piq" "$BIN_DIR/piq"
